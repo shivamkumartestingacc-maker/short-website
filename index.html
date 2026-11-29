@@ -421,6 +421,80 @@ function updateCells() {
   gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, GW, GH, gl.RED, gl.UNSIGNED_BYTE, tex);
 }
 
+/* paper cut off from the main sheet by fire on all sides breaks away and falls */
+let paperCanvas = null, lastIsland = 0;
+const label = new Int32Array(N), bfs = new Int32Array(N);
+const pieces = [];
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+function detachIslands() {
+  const hole = HOLE * 255;
+  label.fill(0);
+  const comps = [];
+  for (let k0 = 0; k0 < N; k0++) {
+    if (label[k0] || tex[k0] >= hole) continue;
+    const id = comps.length + 1; let head = 0, tail = 0;
+    bfs[tail++] = k0; label[k0] = id;
+    while (head < tail) {
+      const c = bfs[head++], ci = c % GW, cj = (c / GW) | 0;
+      for (let n = 0; n < 4; n++) {
+        const ni = ci + DX[n], nj = cj + DY[n];
+        if (ni < 0 || nj < 0 || ni >= GW || nj >= GH) continue;
+        const k = nj * GW + ni;
+        if (!label[k] && tex[k] < hole) { label[k] = id; bfs[tail++] = k; }
+      }
+    }
+    comps.push(bfs.slice(0, tail));
+  }
+  if (comps.length < 2) return;
+  let main = 0; comps.forEach((c, i) => { if (c.length > comps[main].length) main = i; });
+  comps.forEach((cells, i) => {
+    if (i === main || cells.length > N * .12) return;   // big parts stay put; only cut-off scraps break away
+    if (cells.length >= 6 && paperCanvas) makePiece(cells); else spawnFrag(cells[0], false);
+    for (const k of cells) { ign[k] = now - BURN_T * 2; tex[k] = 255; }   // gone from the sheet, no glow left behind
+  });
+}
+function makePiece(cells) {
+  let i0 = GW, i1 = 0, j0 = GH, j1 = 0;
+  for (const k of cells) { const i = k % GW, j = (k / GW) | 0; if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }
+  const cw = i1 - i0 + 1, ch = j1 - j0 + 1;
+  const mask = document.createElement('canvas'), tint = document.createElement('canvas');
+  mask.width = tint.width = cw; mask.height = tint.height = ch;
+  const mi = mask.getContext('2d').createImageData(cw, ch), ti = tint.getContext('2d').createImageData(cw, ch);
+  for (const k of cells) {
+    const o = (((k / GW) | 0) - j0) * cw + (k % GW - i0), q = o * 4, v = tex[k] / 255;
+    const sc = sstep(.02, .3, v), chr = sstep(.24, .47, v);
+    mi.data[q + 3] = 255;
+    ti.data[q] = 110 + (14 - 110) * chr; ti.data[q + 1] = 70 + (11 - 70) * chr; ti.data[q + 2] = 30 + (9 - 30) * chr;
+    ti.data[q + 3] = 255 * Math.min(1, sc * .85 + chr * .6);
+  }
+  mask.getContext('2d').putImageData(mi, 0, 0); tint.getContext('2d').putImageData(ti, 0, 0);
+  const w = cw / GW * Pw, h = ch / GH * Ph;
+  const c = document.createElement('canvas'); c.width = Math.ceil(w * dpr); c.height = Math.ceil(h * dpr);
+  const x = c.getContext('2d'); x.imageSmoothingEnabled = true;
+  x.drawImage(paperCanvas, i0 / GW * TW, j0 / GH * TH, cw / GW * TW, ch / GH * TH, 0, 0, c.width, c.height);
+  x.globalCompositeOperation = 'destination-in'; x.drawImage(mask, 0, 0, c.width, c.height);
+  x.globalCompositeOperation = 'source-atop'; x.drawImage(tint, 0, 0, c.width, c.height);
+  const wc = toWorld(((i0 + cw / 2) / GW - .5) * Pw, ((j0 + ch / 2) / GH - .5) * Ph, 2);
+  pieces.push({ c, w, h, x: wc[0], y: wc[1], z: wc[2], vx: (Math.random() - .5) * 20, vy: 0, vz: (Math.random() - .5) * 40,
+    rot: -.025, vr: (Math.random() - .5) * 1.2, flip: 0, vf: .6 + Math.random() * 1.6, heat: 1, life: 0, seed: Math.random() * 100 });
+}
+function stepPieces(dt) {
+  for (let i = pieces.length - 1; i >= 0; i--) {
+    const p = pieces[i]; p.life += dt;
+    p.vy += 170 * dt; p.vy *= 1 - 1.3 * dt;                       // falls like paper: gravity against air drag
+    p.x += (p.vx + Math.sin(now * 2 + p.seed) * 35) * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    p.rot += p.vr * dt; p.flip += p.vf * dt; p.heat = Math.max(0, p.heat - dt * .5);
+    const [X, Y, s] = proj(p.x, p.y, p.z);
+    if (Y - p.h * s > vh + 40 || p.life > 8) { pieces.splice(i, 1); continue; }
+    if (p.heat > .3 && Math.random() < .25) spawnEmber([p.x, p.y, p.z], (Math.random() - .5) * 30, -(20 + Math.random() * 40), .5 + Math.random() * .8);
+    fx.save(); fx.translate(X, Y); fx.rotate(p.rot); fx.scale(s * (.35 + .65 * Math.abs(Math.cos(p.flip))), s);
+    fx.globalAlpha = p.life > 6 ? Math.max(0, 1 - (p.life - 6) / 2) : 1;
+    fx.shadowColor = `rgba(255,120,30,${p.heat * .9})`; fx.shadowBlur = 10 * p.heat;
+    fx.drawImage(p.c, -p.w / 2, -p.h / 2, p.w, p.h);
+    fx.restore();
+  }
+}
+
 function startFinale() {
   state = 'finale';
   const seed = Math.random() * 100;
@@ -512,8 +586,8 @@ function spawnFrag(k, big) {
   const n = 5 + (Math.random() * 3 | 0), r = (big ? 2.4 + Math.random() * 6.5 : 1.2 + Math.random() * 2.6) * sizeScale;
   const pts = []; for (let i = 0; i < n; i++) { const a = i / n * 6.283 + Math.random() * .6, rr = r * (.45 + Math.random() * .7); pts.push(Math.cos(a) * rr, Math.sin(a) * rr); }
   frags.push({ x: w[0], y: w[1], z: w[2], vx: (Math.random() - .5) * 30,
-    vy: (6 + Math.random() * 16) * (big ? 1.2 : .8),   // detached pieces sink slowly, like paper ash
-    vz: big ? (Math.random() < .3 ? 40 + Math.random() * 120 : -(10 + Math.random() * 60)) : (Math.random() - .5) * 24,
+    vy: -(18 + Math.random() * 50) * (big ? 1.4 : .7),
+    vz: big ? (Math.random() < .35 ? 140 + Math.random() * 480 : -(40 + Math.random() * 380)) : (Math.random() - .5) * 60,
     rot: Math.random() * 6.28, vr: (Math.random() - .5) * 4, flip: Math.random() * 6.28, vf: 1 + Math.random() * 4,
     life: 0, max: big ? 3.5 + Math.random() * 3.5 : 2.5 + Math.random() * 2.5, kind, heat: kind ? 1 : .35, pts, seed: Math.random() * 100 });
 }
@@ -562,11 +636,13 @@ function stepParticles(dt) {
     fx.drawImage(SP.smoke, X - r, Y - r, r * 2, r * 2);
   }
 
+  stepPieces(dt);
+
   // paper fragments and ash
   for (let i = frags.length - 1; i >= 0; i--) {
     const p = frags[i]; p.life += dt;
     const f = p.life / p.max;
-    p.vy = Math.min(p.vy + 9 * dt, 34); p.vx += Math.sin(now * 1.3 + p.seed) * 10 * dt;   // gentle fall, capped speed
+    p.vy -= 12 * dt; p.vx += Math.sin(now * 1.3 + p.seed) * 14 * dt;
     p.vx *= .995; p.vy *= .995;
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
     p.rot += p.vr * dt; p.flip += p.vf * dt; p.heat = Math.max(0, p.heat - dt * .35);
@@ -658,7 +734,7 @@ glc.addEventListener('pointerleave', () => { if (!ptr.down) ptr.inside = false; 
 let state = 'loading', now = performance.now() / 1000, last = now, appear = 0, goneAt = 0, lastBlur = -1;
 
 function begin() {
-  resetBurn(); appear = 0; state = 'ready'; frags.length = smokes.length = embers.length = 0;
+  resetBurn(); appear = 0; state = 'ready'; frags.length = smokes.length = embers.length = pieces.length = 0;
   endEl.classList.remove('on'); endEl.style.opacity = 0;
   hintEl.textContent = isTouch ? 'Touch the page to set it alight. Drag to spread the fire.'
                                : 'Click the page to set it alight. Hold and drag to spread the fire.';
@@ -700,6 +776,7 @@ function frame(ms) {
   }
   if (state === 'burning' || state === 'finale' || state === 'gone') {
     spread(); updateCells();
+    if (state === 'burning' && now - lastIsland > .25) { lastIsland = now; detachIslands(); }
     if (state === 'burning' && burnedCount / N > FINALE_AT) startFinale();
     if (state === 'finale' && burnedCount >= N) { state = 'gone'; goneAt = now; }
   }
@@ -737,7 +814,7 @@ const fontReady = Promise.race([
   new Promise(r => setTimeout(r, 3000)),
 ]);
 fontReady.then(() => {
-  const paper = makePaper();
+  const paper = makePaper(); paperCanvas = paper;
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, paperTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, paper);
   gl.generateMipmap(gl.TEXTURE_2D);
