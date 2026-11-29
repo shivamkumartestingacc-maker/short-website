@@ -371,16 +371,16 @@ function resetBurn() {
   for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
     const f = fbm(i / 15, j / 15, seed);
     const r = Math.min(1, Math.max(0, (f - .25) / .5));
-    res[j * GW + i] = .2 + .7 * r * r + hash2(i, j, seed + 3) * .12;   // organic, uneven spread
+    res[j * GW + i] = .13 + .5 * r * r + hash2(i, j, seed + 3) * .08;   // organic, uneven spread
   }
 }
 
-function igniteUV(u, v, r) {
+function igniteUV(u, v, r, age = .5) {
   const ci = u * GW, cj = v * GH, R = Math.ceil(r);
   for (let j = Math.floor(cj - R); j <= cj + R; j++) for (let i = Math.floor(ci - R); i <= ci + R; i++) {
     if (i < 0 || j < 0 || i >= GW || j >= GH) continue;
     const d = Math.hypot(i + .5 - ci, j + .5 - cj); if (d > r) continue;
-    const k = j * GW + i, t = now - .2 * (1 - d / r);
+    const k = j * GW + i, t = now - age * (1 - d / r) - Math.random() * .08;
     if (t < ign[k]) { ign[k] = t; if (!inF[k]) { inF[k] = 1; frontier.push(k); } }
   }
 }
@@ -466,6 +466,7 @@ function pick(sx, sy) {
   const lx = R[0] * qx + R[3] * qy + R[6] * qz, ly = R[1] * qx + R[4] * qy + R[7] * qz;
   return { u: lx / Pw + .5, v: ly / Ph + .5, w: toWorld(lx, ly, 2) };
 }
+function uvWorld(u, v) { return toWorld((u - .5) * Pw, (v - .5) * Ph, 2); }
 function onPaper(uv) {
   if (uv.u < .01 || uv.u > .99 || uv.v < .01 || uv.v > .99) return false;
   const k = Math.min(GH - 1, uv.v * GH | 0) * GW + Math.min(GW - 1, uv.u * GW | 0);
@@ -489,10 +490,10 @@ const flames = [], smokes = [], embers = [], frags = [];
 const acc = { flame: 0, smoke: 0, ember: 0 };
 
 function spawnFlame(w, big) {
-  if (flames.length > 520) return;
+  if (flames.length > 1100) return;
   flames.push({ x: w[0] + (Math.random() - .5) * 4, y: w[1], z: w[2], vx: (Math.random() - .5) * 14,
     vy: -(30 + Math.random() * 45), life: 0, max: .45 + Math.random() * .45,
-    size: (big ? 14 : 7 + Math.random() * 9) * sizeScale, seed: Math.random() * 100 });
+    size: (big ? 22 : 10 + Math.random() * 12) * sizeScale, seed: Math.random() * 100 });
 }
 function spawnEmber(w, vx, vy, max) {
   if (embers.length > 380) return;
@@ -528,7 +529,7 @@ let glowI = 0, glowX = 0, glowY = 0;
 function stepParticles(dt) {
   // emit from the live fire
   if (nb) {
-    acc.flame += Math.min(460, nb * .25) * dt;
+    acc.flame += Math.min(1100, nb * .8) * dt;
     acc.ember += Math.min(40, nb * .02) * dt;
     while (acc.flame >= 1) { acc.flame--; spawnFlame(cellWorld(burning[Math.random() * nb | 0])); }
     while (acc.ember >= 1) { acc.ember--; spawnEmber(cellWorld(burning[Math.random() * nb | 0]), (Math.random() - .5) * 30, -(40 + Math.random() * 60), 1 + Math.random() * 1.8); }
@@ -603,8 +604,8 @@ function stepParticles(dt) {
     const f = p.life / p.max;
     p.vy -= 60 * dt; p.x += (p.vx + Math.sin(now * 9 + p.seed) * 14) * dt; p.y += p.vy * dt;
     const [X, Y, s] = proj(p.x, p.y, p.z), r = p.size * (1 - .55 * f) * s;
-    fx.globalAlpha = Math.pow(1 - f, 1.2) * .85;
-    fx.drawImage(f < .3 ? SP.core : f < .65 ? SP.orange : SP.red, X - r, Y - r * 1.25, r * 2, r * 2.5);
+    fx.globalAlpha = Math.pow(1 - f, 1.2) * .55;   // many soft tongues blend into one sheet of flame
+    fx.drawImage(f < .3 ? SP.core : f < .65 ? SP.orange : SP.red, X - r * .75, Y - r * 2.6, r * 1.5, r * 3.2);
   }
   for (let i = embers.length - 1; i >= 0; i--) {
     const p = embers[i]; p.life += dt; if (p.life > p.max) { embers.splice(i, 1); continue; }
@@ -640,9 +641,9 @@ function canBurn() { return state === 'ready' || state === 'burning' || state ==
 glc.addEventListener('pointerdown', e => {
   const uv = updatePtr(e);
   if (!canBurn()) return;
-  ptr.down = true; glc.setPointerCapture(e.pointerId);
+  ptr.down = true; ptr.downAt = now; glc.setPointerCapture(e.pointerId);
   if (onPaper(uv)) {
-    igniteUV(uv.u, uv.v, 2.2); burst(uv.w); ptr.last = uv;
+    igniteUV(uv.u, uv.v, 4.5, 1.1); burst(uv.w); ptr.last = uv;
     if (state === 'ready') { state = 'burning'; hintEl.style.opacity = 0; }
   } else ptr.last = null;
 });
@@ -655,11 +656,15 @@ glc.addEventListener('pointermove', e => {
     if (ok && ptr.last) {
       const du = uv.u - ptr.last.u, dv = uv.v - ptr.last.v;
       const steps = Math.max(1, Math.ceil(Math.hypot(du * GW, dv * GH) / .7));
-      for (let s = 1; s <= steps; s++) igniteUV(ptr.last.u + du * s / steps, ptr.last.v + dv * s / steps, 1.6);
+      for (let s = 1; s <= steps; s++) {
+        const su = ptr.last.u + du * s / steps, sv = ptr.last.v + dv * s / steps;
+        igniteUV(su, sv, 3.4, .8);
+        if (s % 2 === 0) spawnFlame(uvWorld(su, sv), Math.random() < .3);   // flames all along the stroke
+      }
       for (let s = 0; s < Math.min(4, steps); s++)
         spawnEmber(uv.w, (Math.random() - .5) * 70 - du * 900, -(20 + Math.random() * 70) - dv * 900, .5 + Math.random() * 1.1);
       if (Math.random() < .5) spawnFlame(uv.w);
-    } else if (ok) { igniteUV(uv.u, uv.v, 1.6); burst(uv.w); }
+    } else if (ok) { igniteUV(uv.u, uv.v, 4, 1); burst(uv.w); }
     if (ok && state === 'ready') { state = 'burning'; hintEl.style.opacity = 0; }
     ptr.last = ok ? uv : null;
   }
@@ -697,6 +702,12 @@ function frame(ms) {
   setRotation(.16 + view.rx, view.ry, -.025);
   T[0] = view.tx; T[1] = view.ty + Math.sin(now * .8) * 4 + (1 - ap) * 30; T[2] = Math.sin(now * .6) * 6;
 
+  // holding still keeps feeding the fire like a match held to the page
+  if (ptr.down && ptr.last && canBurn()) {
+    igniteUV(ptr.last.u, ptr.last.v, 3 + Math.min(4, (now - ptr.downAt) * 1.5), .6);
+    if (Math.random() < .8) spawnFlame(uvWorld(ptr.last.u, ptr.last.v), true);
+    if (Math.random() < .3) spawnEmber(uvWorld(ptr.last.u, ptr.last.v), (Math.random() - .5) * 50, -(40 + Math.random() * 60), .6 + Math.random());
+  }
   if (state === 'burning' || state === 'finale' || state === 'gone') {
     spread(); updateCells();
     if (state === 'burning' && burnedCount / N > FINALE_AT) startFinale();
