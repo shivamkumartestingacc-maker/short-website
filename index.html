@@ -257,7 +257,7 @@ void main(){
     p.z += free * uFlutter * sin(uv.x * 5. + uTime * 1.6) * sin(uv.y * 3.5 + uTime * 1.1 + uv.x * 2.) * 5.;
     p.z += free * (sin(uv.y * 2.6 + uTime * .9) * sin(uv.x * 2.1 + uTime * .7) * 4. + sin(uv.x * 3. + uTime * .6) * 1.5);
     float gd = distance(uv * vec2(.72, 1.), uGust.xy * vec2(.72, 1.));
-    p.z += uGust.z * free * 16. * exp(-gd * gd * 6.) * sin(gd * 16. - uTime * 8.);  // ripple pushed by passing air
+    p.z += uGust.z * free * 34. * exp(-gd * gd * 4.) * sin(gd * 14. - uTime * 8.);  // ripple pushed by passing air
   } else {
     p.z = -46.;
   }
@@ -677,9 +677,9 @@ function frame(ms) {
   // air from the moving pointer: strength follows speed, then settles
   const spd = Math.hypot(ptr.x - gust.px, ptr.y - gust.py) / Math.max(dt, .001);
   gust.px = ptr.x; gust.py = ptr.y;
-  const gk = Math.min(1, spd / 1800);
+  const gk = Math.min(1, spd / 1100);
   gust.k += (Math.max(gust.k * .96, gk) - gust.k) * (1 - Math.exp(-dt * 6));
-  gust.k *= Math.exp(-dt * 1.2);
+  gust.k *= Math.exp(-dt * .8);
   const gp = pick(ptr.x, ptr.y);
   gust.u += (gp.u - gust.u) * (1 - Math.exp(-dt * 5)); gust.v += (gp.v - gust.v) * (1 - Math.exp(-dt * 5));
   view.flutter += ((ptr.inside ? 1 : .25) + (state === 'finale' ? 1.5 : 0) - view.flutter) * (1 - Math.exp(-dt * 1.5));
