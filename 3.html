@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Paper Shredder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  /* ---- change the look here ---- */
+  :root {
+    --bg: #f3f5f8;
+    --ink: #12161c;
+    --muted: #5d6673;
+    --accent: #ff5a2c;      /* button fill + particles */
+    --accent-2: #ff8a4c;
+  }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); font-family: Manrope, system-ui, sans-serif; overflow: hidden;
+    display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; justify-items: center;
+    padding: max(28px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    box-sizing: border-box; -webkit-user-select: none; user-select: none; }
+  h1 { margin: 8px 0 0; font-weight: 500; font-size: clamp(28px, 4.2vw, 44px); letter-spacing: -.02em; }
+  h1 span { color: var(--muted); font-weight: 400; }
+  #scene { width: 100%; height: 100%; min-height: 0; display: block; }
+
+  .hold { position: relative; width: min(300px, 86vw); height: 62px; margin: 4px 0 16px; border: 0; padding: 0; border-radius: 31px; cursor: pointer;
+    background: linear-gradient(#ffffff, #eef1f5); color: var(--ink); font: 600 16px/1 Manrope, system-ui, sans-serif; letter-spacing: -.01em;
+    box-shadow: 0 1px 0 #fff inset, 0 0 0 1px rgba(20,30,50,.06), 0 14px 30px rgba(40,55,80,.14), 0 3px 8px rgba(40,55,80,.08);
+    transition: transform .18s ease, box-shadow .18s ease; touch-action: none; -webkit-tap-highlight-color: transparent; overflow: hidden; }
+  .hold:active, .hold.down { transform: scale(.97); box-shadow: 0 1px 0 #fff inset, 0 0 0 1px rgba(20,30,50,.06), 0 6px 14px rgba(40,55,80,.14); }
+  .hold:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+  .hold .row { position: absolute; inset: 0; display: flex; align-items: center; gap: 12px; padding: 0 22px 0 8px; }
+  .hold .ico { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: #e7ebf1; color: var(--muted); flex: none; }
+  .hold .fill { position: absolute; inset: 0; clip-path: inset(0 100% 0 0 round 31px); background: linear-gradient(90deg, var(--accent), var(--accent-2)); color: #fff; }
+  .hold .fill .ico { background: rgba(255,255,255,.22); color: #fff; }
+  .hold .label { flex: 1; text-align: center; padding-right: 34px; }
+  .foot { font-size: 15px; color: var(--muted); }
+  .foot b { color: var(--ink); font-weight: 500; }
+  #fx { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
+</style>
+</head>
+<body>
+<h1>Paper <span>Shredder</span></h1>
+<canvas id="scene" aria-label="A typed memo resting in a paper shredder above an open box"></canvas>
+<button class="hold" id="hold" type="button" aria-label="Hold to shred the memo">
+  <span class="row"><span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9V4h14v5M3 9h18v4H3zM6 13v7M9 13v5M12 13v7M15 13v5M18 13v7"/></svg></span><span class="label" data-l>Hold to shred</span></span>
+  <span class="fill" id="fill"><span class="row"><span class="ico"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 9V4h14v5M3 9h18v4H3zM6 13v7M9 13v5M12 13v7M15 13v5M18 13v7"/></svg></span><span class="label" data-l>Hold to shred</span></span></span>
+</button>
+<div class="foot">Hold it. <b>Let it go.</b></div>
+<canvas id="fx"></canvas>
+
+<script src="nav.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  const css = getComputedStyle(document.documentElement);
+  const ACCENT = css.getPropertyValue('--accent').trim(), ACCENT2 = css.getPropertyValue('--accent-2').trim();
+
+  /* ---------- scene geometry (logical units, scaled to fit) ---------- */
+  const W = 560, H = 640;
+  const D = [30, -18];                                    // depth direction of every box
+  const HEAD = { x: 110, y: 300, w: 300, h: 64 };
+  const SLOT_Y = HEAD.y + D[1] / 2, SLOT_CX = HEAD.x + HEAD.w / 2 + D[0] / 2;
+  const PW = 200, PH = Math.round(PW * 1.414), PX = SLOT_CX - PW / 2;
+  const BOX = { x: 145, y: 460, w: 260, h: 130 };
+  const N = 22, SW = PW / N;                              // strips
+  const INSERT = 14;                                      // paper already in the slot at rest
+
+  /* ---------- the typed memo ---------- */
+  const PS = 3, paper = document.createElement('canvas');
+  function makePaper() {
+    paper.width = PW * PS; paper.height = PH * PS;
+    const x = paper.getContext('2d');
+    x.setTransform(PS, 0, 0, PS, 0, 0);
+    x.fillStyle = '#fdfdfb'; x.fillRect(0, 0, PW, PH);
+    x.fillStyle = '#1d2330';
+    x.font = '600 9px "IBM Plex Mono", ui-monospace, monospace'; x.fillText('MEMO', 18, 30);
+    x.font = '400 5.6px "IBM Plex Mono", ui-monospace, monospace'; x.fillStyle = '#5d6673';
+    x.fillText('TO: me        RE: the work        3:07 AM', 18, 42);
+    x.fillStyle = '#d5dae2'; x.fillRect(18, 48, PW - 36, .6);
+    const body = ['Years of honing my taste, and now a prompt makes it in seconds.',
+      'Was my taste ever the skill, or just the hours spent on the tools?',
+      'AI makes the first draft, then a hundred more. Where do I fit in?',
+      'Layoffs everywhere. Every job wants the thing I just spent years on.',
+      'Maybe the craft was never the point. Maybe it was the feeling of making it.',
+      'What I still bring that a prompt cannot, I am not sure anymore.'];
+    x.font = '400 6.3px "IBM Plex Mono", ui-monospace, monospace'; x.fillStyle = '#1d2330';
+    let y = 64;
+    for (const para of body) {
+      let line = '';
+      for (const w of para.split(' ')) {
+        const t = line ? line + ' ' + w : w;
+        if (x.measureText(t).width > PW - 36) { x.fillText(line, 18, y); y += 9.4; line = w; } else line = t;
+      }
+      x.fillText(line, 18, y); y += 15;
+    }
+    x.fillStyle = '#5d6673'; x.font = '400 5.6px "IBM Plex Mono", ui-monospace, monospace';
+    x.fillText('file under: let go', 18, PH - 22);
+    const im = x.getImageData(0, 0, paper.width, paper.height), d = im.data;   // faint paper tooth
+    for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - .5) * 7; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+    x.putImageData(im, 0, 0);
+  }
+
+  /* ---------- state ---------- */
+  let feed = 0, held = false, state = 'ready', paperDrop = 0, doneAt = 0, pile = 0, pileTarget = 0;
+  let strips = [];
+  function newStrips() {
+    strips = Array.from({ length: N }, (_, i) => ({
+      curl: .5 + Math.random(), seed: Math.random() * 6.28, lean: (Math.random() - .5) * .25,
+      len: .9 + Math.random() * .12, shade: Math.random(), fall: 0, vy: 0, rot: 0,
+    }));
+  }
+  newStrips();
+
+  /* ---------- drawing helpers ---------- */
+  const sc = $('scene'), c = sc.getContext('2d');
+  let cw = 0, ch = 0, k = 1, ox = 0, oy = 0;
+  function resize() {
+    cw = sc.clientWidth; ch = sc.clientHeight;
+    sc.width = Math.round(cw * dpr); sc.height = Math.round(ch * dpr);
+    k = Math.min(cw / W, ch / H); ox = (cw - W * k) / 2; oy = (ch - H * k) / 2;
+    fx.width = Math.round(innerWidth * dpr); fx.height = Math.round(innerHeight * dpr);
+  }
+  const poly = (pts, fill) => { c.beginPath(); pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.fillStyle = fill; c.fill(); };
+  const lin = (x0, y0, x1, y1, a, b) => { const g = c.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+  const add = ([x, y], [a, b]) => [x + a, y + b];
+
+  function drawBox() {   // the open carton, back parts (drawn before the strips fall in)
+    const { x, y, w } = BOX, tl = [x, y], tr = [x + w, y], btl = add(tl, D), btr = add(tr, D);
+    poly([btl, btr, [btr[0] + 12, btr[1] - 34], [btl[0] + 12, btl[1] - 34]], lin(0, btl[1] - 34, 0, btl[1], '#ffffff', '#e6ebf1'));   // back flap
+    poly([tl, tr, btr, btl], lin(0, btl[1], 0, y, '#c3ccd8', '#dde3eb'));                                                         // inside
+    poly([btl, [btl[0] + 16, btl[1] + 6], [tl[0] + 16, tl[1] + 6], tl], 'rgba(150,162,180,.35)');                                 // inner shadow
+  }
+  function drawPile() {
+    if (pile < .01) return;
+    const { x, y, w } = BOX;
+    c.save(); c.beginPath(); c.rect(x, y - 60, w + 30, 60); c.clip();
+    for (let i = 0; i < 14; i++) {
+      const px = x + 20 + (i * 53 % (w - 20)), h = (8 + (i * 37 % 17)) * pile;
+      c.strokeStyle = i % 3 ? '#fbfcfd' : '#edf0f4'; c.lineWidth = 7; c.lineCap = 'round';
+      c.beginPath(); c.moveTo(px, y + 4);
+      c.bezierCurveTo(px + 10, y - h, px - 14, y - h * 1.3, px + 6 + (i % 2) * 6, y - h * .7); c.stroke();
+      c.strokeStyle = 'rgba(140,152,170,.25)'; c.lineWidth = 1; c.stroke();
+    }
+    c.restore();
+  }
+  function drawBoxFront() {
+    const { x, y, w, h } = BOX, tl = [x, y], tr = [x + w, y], bl = [x, y + h], br = [x + w, y + h];
+    const btr = add(tr, D), bbr = add(br, D);
+    poly([tr, btr, bbr, br], lin(tr[0], 0, btr[0], 0, '#dfe5ed', '#c9d1dc'));                       // side
+    poly([tl, tr, br, bl], lin(0, y, 0, y + h, '#f6f8fb', '#d8dfe8'));                               // front
+    poly([tl, tr, [tr[0] - 10, y + 22], [tl[0] - 10, y + 22]], lin(0, y, 0, y + 22, '#ffffff', '#e9edf2'));   // front flap folded down
+    poly([tr, btr, [btr[0] + 34, btr[1] - 6], [tr[0] + 32, tr[1] + 10]], lin(tr[0], 0, btr[0] + 34, 0, '#eef1f5', '#ffffff'));   // right flap
+    poly([tl, add(tl, D), [tl[0] - 18, tl[1] - 26], [tl[0] - 36, tl[1] - 12]], lin(tl[0] - 36, 0, tl[0] + 30, 0, '#ffffff', '#e4e9ef'));   // left flap
+  }
+  function drawHead(t) {
+    const j = held && state === 'running' ? (Math.random() - .5) * 1.2 : 0;
+    const { x: x0, y, w, h } = HEAD, x = x0 + j;
+    const tl = [x, y], tr = [x + w, y], bl = [x, y + h], br = [x + w, y + h], btl = add(tl, D), btr = add(tr, D), bbr = add(br, D);
+    poly([tl, tr, btr, btl], lin(0, btl[1], 0, y, '#ffffff', '#eef2f6'));   // top
+    return { x, y, w, h, tr, btr, bbr, br, bl, tl };
+  }
+  function drawHeadFront(g, t) {
+    const { x, y, w, h, tr, btr, bbr, br, bl, tl } = g;
+    // slot lips over the paper's bottom edge
+    c.lineCap = 'round';
+    c.strokeStyle = '#2d3440'; c.lineWidth = 4.5; c.beginPath(); c.moveTo(PX - 8 + (x - HEAD.x), SLOT_Y); c.lineTo(PX + PW + 8 + (x - HEAD.x), SLOT_Y); c.stroke();
+    c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(PX - 8 + (x - HEAD.x), SLOT_Y + 3); c.lineTo(PX + PW + 8 + (x - HEAD.x), SLOT_Y + 3); c.stroke();
+    poly([tr, btr, bbr, br], lin(tr[0], 0, btr[0], 0, '#dfe5ed', '#c6cfdb'));   // side
+    poly([tl, tr, br, bl], lin(0, y, 0, y + h, '#f8fafc', '#d6dde7'));         // front
+    c.fillStyle = 'rgba(160,172,190,.35)'; c.fillRect(x + 18, y + 26, w - 36, 1);
+    for (let i = 0; i < 6; i++) { c.fillStyle = 'rgba(150,162,180,.45)'; c.fillRect(x + 24 + i * 7, y + 38, 2.2, 14); }   // vents
+    const on = state === 'running' && held;
+    c.beginPath(); c.arc(x + w - 30, y + 44, 4.2, 0, 6.283);
+    c.fillStyle = on ? ACCENT : state === 'done' ? '#7ccf8a' : '#c3cad5'; c.fill();
+    if (on) { c.globalAlpha = .35 + .2 * Math.sin(t * 20); c.beginPath(); c.arc(x + w - 30, y + 44, 10, 0, 6.283); c.fill(); c.globalAlpha = 1; }
+    c.strokeStyle = 'rgba(255,255,255,.9)'; c.lineWidth = 1; c.beginPath(); c.moveTo(tl[0], tl[1] + .5); c.lineTo(tr[0], tr[1] + .5); c.stroke();
+  }
+  function drawPaper(dx) {
+    const fed = INSERT + feed * PH - paperDrop;   // how far the memo is inside the slot
+    const top = SLOT_Y + fed - PH, vis = Math.min(PH, PH - fed);
+    if (vis <= 0) return;
+    c.save();
+    c.shadowColor = 'rgba(40,55,80,.12)'; c.shadowBlur = 14; c.shadowOffsetY = 4;
+    c.fillStyle = '#fff'; c.fillRect(PX + dx, top, PW, vis);
+    c.restore();
+    c.drawImage(paper, 0, 0, paper.width, vis * PS, PX + dx, top, PW, vis);
+    c.strokeStyle = 'rgba(30,40,60,.06)'; c.lineWidth = 1; c.strokeRect(PX + dx + .5, top + .5, PW - 1, vis);
+  }
+  function drawStrips(t, dx) {
+    const out = feed * PH, exitY = HEAD.y + HEAD.h;
+    if (out < .5 && state !== 'done') return;
+    const seg = 7;
+    c.save(); c.beginPath(); c.rect(0, 0, W, BOX.y + BOX.h - 3); c.clip();   // strips end up inside the box
+    for (let i = 0; i < N; i++) {
+      const s0 = strips[i], len = Math.min(out * s0.len, PH);
+      const fallY = s0.fall;
+      const baseX = PX + dx + i * SW + .5;
+      for (let s = 0; s < len; s += seg) {
+        const curve = q => s0.curl * Math.pow(q / 90, 1.6) * 16 * Math.sin(s0.seed + q * .035 + t * 1.8) + s0.lean * q + (i - N / 2) * q * .028;   // strips curl and fan out as they hang
+        const keep = v => Math.max(BOX.x + 8 - baseX, Math.min(BOX.x + BOX.w - 16 - baseX, v));   // stay inside the box walls
+        const x1 = keep(curve(s)), x2 = keep(curve(s + seg)), a = Math.atan2(x2 - x1, seg);
+        const srcY = PH - len + s;
+        c.save();
+        c.translate(baseX + x1, exitY + s + fallY);
+        c.rotate(-a + s0.rot * (s / PH));
+        c.drawImage(paper, (i * SW) * PS, srcY * PS, (SW - 1) * PS, seg * PS, 0, 0, SW - 1, seg + .7);
+        c.fillStyle = `rgba(110,124,145,${(.06 + .22 * Math.abs(Math.sin(a * 4 + s0.shade * 3))) * (.5 + s0.shade)})`;   // curl shading
+        c.fillRect(0, 0, SW - 1, seg + .7);
+        c.restore();
+      }
+    }
+    c.restore();
+  }
+
+  /* ---------- particles: from the button (screen space) and paper dust (scene space) ---------- */
+  const fx = $('fx'), f = fx.getContext('2d');
+  const parts = [], dust = [];
+  const btn = $('hold');
+  function spawnButton(n, burst) {
+    const r = btn.getBoundingClientRect();
+    for (let i = 0; i < n; i++) {
+      const edge = Math.random();
+      const x = r.left + edge * r.width, y = r.top + (burst ? Math.random() * r.height : 2);
+      const a = burst ? Math.random() * 6.283 : -Math.PI / 2 + (edge - .5) * 1.6 + (Math.random() - .5) * .6;
+      const v = burst ? 120 + Math.random() * 260 : 70 + Math.random() * 150;
+      parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: .7 + Math.random() * .9,
+        s: 1.5 + Math.random() * 3.5, rot: Math.random() * 6, vr: (Math.random() - .5) * 12,
+        col: Math.random() < .55 ? (Math.random() < .5 ? ACCENT : ACCENT2) : Math.random() < .5 ? '#ffffff' : '#c9d1dc', sq: Math.random() < .6 });
+    }
+  }
+
+  /* ---------- hold to shred ---------- */
+  const fill = $('fill'), labels = [...document.querySelectorAll('[data-l]')];
+  const setLabel = s => labels.forEach(l => l.textContent = s);
+  function press(e) {
+    if (e) e.preventDefault();
+    if (state === 'done') return;
+    held = true; btn.classList.add('down');
+    if (state === 'ready') state = 'running';
+    setLabel('Shredding…');
+    spawnButton(14, false);
+  }
+  function release() {
+    if (!held) return;
+    held = false; btn.classList.remove('down');
+    if (state === 'running') setLabel(feed > 0 ? 'Hold to keep going' : 'Hold to shred');
+  }
+  btn.addEventListener('pointerdown', e => { btn.setPointerCapture(e.pointerId); press(e); });
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('lostpointercapture', release);
+  btn.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) press(e); });
+  btn.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') release(); });
+  btn.addEventListener('contextmenu', e => e.preventDefault());
+
+  function reset() {
+    feed = 0; state = 'ready'; paperDrop = PH + 120; newStrips();
+    setLabel('Hold to shred'); fill.style.clipPath = 'inset(0 100% 0 0 round 31px)';
+  }
+
+  /* ---------- loop ---------- */
+  let last = performance.now(), acc = 0;
+  function frame(now) {
+    const dt = Math.min(.05, (now - last) / 1000), t = now / 1000; last = now;
+
+    if (state === 'running' && held) {
+      feed = Math.min(1, feed + dt / 2.8);
+      acc += dt * (40 + feed * 70);
+      while (acc >= 1) { acc--; spawnButton(1, false); }
+      if (Math.random() < .5) dust.push({ x: PX + Math.random() * PW, y: HEAD.y + HEAD.h + 2, vx: (Math.random() - .5) * 20, vy: 20 + Math.random() * 40, life: 0, max: .8 + Math.random() * .6, s: .8 + Math.random() * 1.4 });
+      if (feed >= 1) {
+        state = 'done'; held = false; btn.classList.remove('down'); doneAt = t;
+        setLabel('Shredded'); spawnButton(70, true);
+        strips.forEach(s => { s.vy = 30 + Math.random() * 60; });
+        pileTarget = Math.min(1, pileTarget + .35);   // the box fills up a little more each time
+      }
+    }
+    fill.style.clipPath = `inset(0 ${(1 - feed) * 100}% 0 0 round 31px)`;
+    if (state === 'done') {
+      for (const s of strips) { s.vy += 900 * dt; s.fall += s.vy * dt; s.rot += dt * (s.lean * 4); }
+      if (t - doneAt > 2.6) reset();
+    }
+    paperDrop *= Math.exp(-dt * 6);   // a new memo drops into the slot
+    pile += (pileTarget - pile) * (1 - Math.exp(-dt * 1.5));
+
+    // scene
+    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, cw, ch);
+    c.setTransform(dpr * k, 0, 0, dpr * k, dpr * ox, dpr * oy);
+    c.save(); c.translate(BOX.x + BOX.w / 2 + 15, BOX.y + BOX.h + 22); c.scale(1, .18);   // floor shadow
+    const sh = c.createRadialGradient(0, 0, 4, 0, 0, 180);
+    sh.addColorStop(0, 'rgba(60,75,100,.3)'); sh.addColorStop(1, 'rgba(60,75,100,0)');
+    c.fillStyle = sh; c.beginPath(); c.arc(0, 0, 180, 0, 6.283); c.fill(); c.restore();
+    const hs = c.createRadialGradient(SLOT_CX, BOX.y - 6, 2, SLOT_CX, BOX.y - 6, 150);   // head's shadow on the carton
+    hs.addColorStop(0, 'rgba(60,75,100,.10)'); hs.addColorStop(1, 'rgba(60,75,100,0)'); c.fillStyle = hs; c.fillRect(SLOT_CX - 160, BOX.y - 40, 320, 60);
+
+    drawBox();
+    const g = drawHead(t), dx = g.x - HEAD.x;
+    drawPaper(dx);
+    drawStrips(t, dx);
+    drawPile();
+    drawBoxFront();
+    drawHeadFront(g, t);
+    for (let i = dust.length - 1; i >= 0; i--) {
+      const p = dust[i]; p.life += dt; if (p.life > p.max) { dust.splice(i, 1); continue; }
+      p.vy += 60 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      c.globalAlpha = 1 - p.life / p.max; c.fillStyle = '#b8c1ce'; c.fillRect(p.x, p.y, p.s, p.s);
+    }
+    c.globalAlpha = 1;
+
+    // particles
+    f.setTransform(dpr, 0, 0, dpr, 0, 0); f.clearRect(0, 0, innerWidth, innerHeight);
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i]; p.life += dt; if (p.life > p.max) { parts.splice(i, 1); continue; }
+      p.vy += 140 * dt; p.vx *= .985; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+      f.globalAlpha = Math.min(1, (1 - p.life / p.max) * 1.4);
+      f.save(); f.translate(p.x, p.y); f.rotate(p.rot); f.fillStyle = p.col;
+      if (p.sq) f.fillRect(-p.s / 2, -p.s * .35, p.s, p.s * .7); else { f.beginPath(); f.arc(0, 0, p.s / 2, 0, 6.283); f.fill(); }
+      if (p.col === '#ffffff') { f.strokeStyle = 'rgba(120,135,155,.35)'; f.lineWidth = .6; f.strokeRect(-p.s / 2, -p.s * .35, p.s, p.s * .7); }
+      f.restore();
+    }
+    f.globalAlpha = 1;
+    requestAnimationFrame(frame);
+  }
+
+  addEventListener('resize', resize);
+  resize();
+  Promise.race([document.fonts.load('400 12px "IBM Plex Mono"'), new Promise(r => setTimeout(r, 2500))]).then(() => {
+    makePaper(); paperDrop = PH + 120; requestAnimationFrame(frame);
+  });
+}
+</script>
+</body>
+</html>
