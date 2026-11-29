@@ -257,7 +257,7 @@ void main(){
     p.z += free * uFlutter * sin(uv.x * 5. + uTime * 1.6) * sin(uv.y * 3.5 + uTime * 1.1 + uv.x * 2.) * 5.;
     p.z += free * (sin(uv.y * 2.6 + uTime * .9) * sin(uv.x * 2.1 + uTime * .7) * 4. + sin(uv.x * 3. + uTime * .6) * 1.5);
     float gd = distance(uv * vec2(.72, 1.), uGust.xy * vec2(.72, 1.));
-    p.z += uGust.z * free * 34. * exp(-gd * gd * 4.) * sin(gd * 14. - uTime * 8.);  // ripple pushed by passing air
+    p.z += uGust.z * free * 24. * exp(-gd * gd * 4.) * sin(gd * 14. - uTime * 8.);  // ripple pushed by passing air
   } else {
     p.z = -46.;
   }
@@ -372,6 +372,8 @@ const DD = [1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414];
 function resetBurn() {
   const seed = Math.random() * 1000;
   ign.fill(Infinity); inF.fill(0); tex.fill(0); frontier = [];
+  gl.activeTexture(gl.TEXTURE1);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, GW, GH, gl.RED, gl.UNSIGNED_BYTE, tex);   // fresh, unburnt sheet on the GPU too
   for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
     const f = fbm(i / 15, j / 15, seed);
     const r = Math.min(1, Math.max(0, (f - .25) / .5));
@@ -657,7 +659,7 @@ glc.addEventListener('pointerleave', () => { if (!ptr.down) ptr.inside = false; 
 let state = 'loading', now = performance.now() / 1000, last = now, appear = 0, goneAt = 0, lastBlur = -1;
 
 function begin() {
-  resetBurn(); appear = 0; state = 'ready';
+  resetBurn(); appear = 0; state = 'ready'; frags.length = smokes.length = embers.length = 0;
   endEl.classList.remove('on'); endEl.style.opacity = 0;
   hintEl.textContent = isTouch ? 'Touch the page to set it alight. Drag to spread the fire.'
                                : 'Click the page to set it alight. Hold and drag to spread the fire.';
