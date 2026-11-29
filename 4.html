@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Toss It</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600&family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  /* ---- change the look here ---- */
+  :root {
+    --bg: #f3f5f8;
+    --ink: #12161c;
+    --muted: #5d6673;
+  }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--ink); font-family: Manrope, system-ui, sans-serif; overflow: hidden;
+    -webkit-user-select: none; user-select: none; touch-action: none; }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  #scene.aim { cursor: grabbing; }
+  .hint { position: fixed; left: 0; right: 0; bottom: max(44px, env(safe-area-inset-bottom)); text-align: center; pointer-events: none;
+    font: 500 16px/1.4 Manrope, system-ui, sans-serif; color: var(--muted); letter-spacing: -.005em; transition: opacity .5s ease; }
+  .hint b { color: var(--ink); font-weight: 500; }
+</style>
+</head>
+<body>
+<canvas id="scene" aria-label="A typed memo crumples into a ball; drag back to aim and throw it into the black dustbin"></canvas>
+<div class="hint" id="hint"></div>
+
+<script src="nav.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const cv = $('scene'), c = cv.getContext('2d'), hint = $('hint');
+  const dpr = Math.min(2, devicePixelRatio || 1);
+
+  /* ---------- world (logical units, scaled to fit the window) ---------- */
+  const W = 900, H = 520, FLOOR = 450;
+  const BX = 720, RY = 292, FB = 446, TOPW = 66, RX = TOPW, RYE = 12;     // bin: centre x, rim y, bottom y, half-width at the rim
+  const START = { x: 160 }, R = 17;                                         // where the ball waits, ball radius
+  const G = 1500, POWER = 9, MAXPULL = 150;
+  const PW = 168, PH = 238, PCX = START.x, PCY = FLOOR - 170;               // the memo, floating before it is crumpled
+
+  /* ---------- the typed memo ---------- */
+  const PS = 3, paper = document.createElement('canvas');
+  function makePaper() {
+    paper.width = PW * PS; paper.height = PH * PS;
+    const x = paper.getContext('2d'); x.setTransform(PS, 0, 0, PS, 0, 0);
+    x.fillStyle = '#fdfdfb'; x.fillRect(0, 0, PW, PH);
+    x.fillStyle = '#1d2330'; x.font = '600 9px "IBM Plex Mono", ui-monospace, monospace'; x.fillText('MEMO', 16, 28);
+    x.font = '400 5.4px "IBM Plex Mono", ui-monospace, monospace'; x.fillStyle = '#5d6673'; x.fillText('TO: me      RE: the work      3:07 AM', 16, 40);
+    x.fillStyle = '#d5dae2'; x.fillRect(16, 46, PW - 32, .6);
+    const body = ['Years of honing my taste, and now a prompt makes it in seconds.',
+      'Was my taste ever the skill, or just the hours spent on the tools?',
+      'AI makes the first draft, then a hundred more. Where do I fit in?',
+      'Layoffs everywhere. Every job wants the thing I just spent years on.',
+      'Maybe the craft was never the point. Maybe it was the feeling of making it.'];
+    x.font = '400 6.2px "IBM Plex Mono", ui-monospace, monospace'; x.fillStyle = '#1d2330';
+    let y = 60;
+    for (const para of body) {
+      let line = '';
+      for (const w of para.split(' ')) {
+        const t = line ? line + ' ' + w : w;
+        if (x.measureText(t).width > PW - 32) { x.fillText(line, 16, y); y += 9; line = w; } else line = t;
+      }
+      x.fillText(line, 16, y); y += 14;
+    }
+    const im = x.getImageData(0, 0, paper.width, paper.height), d = im.data;
+    for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - .5) * 7; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+    x.putImageData(im, 0, 0);
+  }
+
+  /* ---------- state ---------- */
+  let state = 'dropin', t0 = 0, now = 0;          // dropin -> note -> crumple -> fall -> ready -> aiming -> flying -> success / miss
+  const ball = { x: START.x, y: PCY, vx: 0, vy: 0, rot: 0, vr: 0, layer: 'front', rest: 0, inside: 0, prevY: 0 };
+  let blob = [], creases = [], pull = null, pts = [], parts = [];
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  function newRound() {
+    blob = Array.from({ length: 18 }, (_, i) => ({ a: i / 18 * 6.283 + rnd(-.12, .12), r: R * rnd(.82, 1.12), sh: Math.random() }));
+    creases = Array.from({ length: 9 }, () => ({ x1: rnd(-.5, .5), y1: rnd(-.5, .5), x2: rnd(-.5, .5), y2: rnd(-.5, .5), w: rnd(.4, 1) }));
+    Object.assign(ball, { x: START.x, y: PCY, vx: 0, vy: 0, rot: 0, vr: 0, layer: 'front', rest: 0, inside: 0 });
+    pull = null; pts = [];
+    state = 'dropin'; t0 = now; say('');
+  }
+  function say(h) { hint.innerHTML = h; hint.style.opacity = h ? 1 : 0; }
+
+  /* ---------- geometry helpers ---------- */
+  let cw = 0, ch = 0, sc = 1, ox = 0, oy = 0;
+  function resize() {
+    cw = innerWidth; ch = innerHeight; cv.width = Math.round(cw * dpr); cv.height = Math.round(ch * dpr);
+    sc = Math.min(cw / W, ch / H) * .96; ox = (cw - W * sc) / 2; oy = (ch - H * sc) / 2 - 10;
+  }
+  const toWorld = (px, py) => ({ x: (px - ox) / sc, y: (py - oy) / sc });
+  const ease = t => t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t);
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  /* ---------- the memo crumpling into a ball ---------- */
+  const M = 28;
+  const perim = Array.from({ length: M }, (_, i) => {       // points around the rectangle
+    const u = i / M * 4, side = Math.floor(u), f = u - side;
+    const pts4 = [[-PW / 2, -PH / 2], [PW / 2, -PH / 2], [PW / 2, PH / 2], [-PW / 2, PH / 2]];
+    const a = pts4[side], b = pts4[(side + 1) % 4];
+    return [lerp(a[0], b[0], f), lerp(a[1], b[1], f)];
+  });
+  function blobPoint(i) {   // ball outline sampled to the same M points
+    const f = i / M * blob.length, i0 = Math.floor(f) % blob.length, i1 = (i0 + 1) % blob.length, k = f - Math.floor(f);
+    const p0 = blob[i0], p1 = blob[i1];
+    const a = lerp(p0.a, p1.a + (p1.a < p0.a ? 6.283 : 0), k), r = lerp(p0.r, p1.r, k);
+    return [Math.cos(a) * r, Math.sin(a) * r];
+  }
+  function drawCrumple(cx, cy, k, alpha, rot) {     // k: 0 flat sheet .. 1 ball
+    const e = ease(k), P = [];
+    for (let i = 0; i < M; i++) {
+      const a = perim[i], b = blobPoint(i);
+      const wob = Math.sin(i * 2.7 + k * 9) * (1 - Math.abs(e - .5) * 2) * 9;           // sheet buckles on the way
+      const dx = lerp(a[0], b[0], e) + wob * .5, dy = lerp(a[1], b[1], e) + wob * .35;
+      P.push([dx, dy]);
+    }
+    c.save(); c.translate(cx, cy); c.rotate(rot); c.globalAlpha = alpha;
+    c.shadowColor = 'rgba(40,55,80,.16)'; c.shadowBlur = 14; c.shadowOffsetY = 5;
+    c.beginPath(); P.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath();
+    c.fillStyle = '#fbfcfd'; c.fill(); c.shadowColor = 'transparent';
+    c.save(); c.clip();
+    const sz = lerp(1, R * 2 / PW * 1.2, e);                                        // typed text shrinks away as the sheet balls up
+    c.globalAlpha = alpha * (1 - ease((k - .1) / .55));
+    c.drawImage(paper, -PW / 2 * sz * 1.0, -PH / 2 * sz * 1.0, PW * sz, PH * sz);
+    c.globalAlpha = alpha;
+    for (let i = 0; i < M; i++) {                                                   // facets
+      const p = P[i], q = P[(i + 1) % M];
+      const sh = blob[i % blob.length].sh;
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.closePath();
+      c.fillStyle = sh > .5 ? `rgba(120,135,160,${.30 * e * (sh - .3)})` : `rgba(255,255,255,${.45 * e * (1 - sh)})`; c.fill();
+    }
+    c.lineCap = 'round';
+    for (const cr of creases) {                                                     // creases bloom, then settle
+      c.strokeStyle = `rgba(110,124,145,${.45 * Math.sin(Math.min(1, k * 1.2) * Math.PI) * cr.w + .18 * e})`; c.lineWidth = .7 + cr.w * .6;
+      const s = lerp(PW * .9, R * 1.8, e);
+      c.beginPath(); c.moveTo(cr.x1 * s, cr.y1 * s * (PH / PW)); c.lineTo(cr.x2 * s, cr.y2 * s * (PH / PW)); c.stroke();
+    }
+    c.restore();
+    c.lineWidth = 1; c.strokeStyle = `rgba(100,115,135,${.12 + .22 * e})`;
+    c.beginPath(); P.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath(); c.stroke();
+    c.restore();
+  }
+
+  /* ---------- bin ---------- */
+  function drawBinBack() {
+    const g = c.createLinearGradient(0, RY - RYE, 0, RY + RYE);
+    g.addColorStop(0, '#050506'); g.addColorStop(1, '#222226');
+    c.fillStyle = g; c.beginPath(); c.ellipse(BX, RY, RX, RYE, 0, 0, 6.283); c.fill();
+    c.strokeStyle = '#303035'; c.lineWidth = 3; c.beginPath(); c.ellipse(BX, RY, RX, RYE, 0, Math.PI, 0); c.stroke();      // back lip
+  }
+  function drawBinFront() {
+    const bx = 50, bot = FB;
+    c.beginPath();
+    c.moveTo(BX - RX, RY); c.lineTo(BX - bx - 2, bot - 10); c.quadraticCurveTo(BX - bx, bot, BX - bx + 10, bot);
+    c.lineTo(BX + bx - 10, bot); c.quadraticCurveTo(BX + bx, bot, BX + bx + 2, bot - 10); c.lineTo(BX + RX, RY);
+    c.ellipse(BX, RY, RX, RYE, 0, 0, Math.PI);   // front lip curves below the straight edge
+    c.closePath();
+    const g = c.createLinearGradient(BX - RX, 0, BX + RX, 0);
+    g.addColorStop(0, '#2a2a2e'); g.addColorStop(.28, '#0b0b0d'); g.addColorStop(.7, '#000'); g.addColorStop(1, '#1b1b1e');
+    c.fillStyle = g; c.fill();
+    c.fillStyle = 'rgba(255,255,255,.07)'; c.beginPath(); c.moveTo(BX - RX + 16, RY + 18); c.lineTo(BX - RX + 24, RY + 18); c.lineTo(BX - bx + 20, bot - 24); c.lineTo(BX - bx + 13, bot - 24); c.closePath(); c.fill();   // soft highlight
+    c.strokeStyle = '#34343a'; c.lineWidth = 3; c.lineCap = 'round';
+    c.beginPath(); c.ellipse(BX, RY, RX, RYE, 0, 0, Math.PI); c.stroke();                                                     // front lip catches light
+    c.strokeStyle = 'rgba(255,255,255,.14)'; c.lineWidth = 1; c.beginPath(); c.ellipse(BX, RY - .5, RX - 2, RYE - 1, 0, .15, Math.PI - .15); c.stroke();
+  }
+
+  /* ---------- physics ---------- */
+  function sim(b, dt, free) {   // free = trajectory preview (no collisions)
+    b.prevY = b.y;
+    b.vy += G * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.rot += b.vr * dt;
+    if (free) return;
+    if (b.layer === 'front') {
+      // rim lips
+      for (const sx of [-1, 1]) {
+        const px = BX + sx * RX, py = RY, dx = b.x - px, dy = b.y - py, d = Math.hypot(dx, dy), m = R + 5;
+        if (d < m && d > 0) {
+          const nx = dx / d, ny = dy / d, vn = b.vx * nx + b.vy * ny;
+          b.x = px + nx * m; b.y = py + ny * m;
+          if (vn < 0) { b.vx -= 1.5 * vn * nx; b.vy -= 1.5 * vn * ny; b.vx *= .8; b.vr += nx * 3; }
+        }
+      }
+      // outer walls
+      for (const sx of [-1, 1]) {
+        const ax = BX + sx * RX, ay = RY, bx2 = BX + sx * 52, by2 = FB;
+        const abx = bx2 - ax, aby = by2 - ay, tt = Math.max(0, Math.min(1, ((b.x - ax) * abx + (b.y - ay) * aby) / (abx * abx + aby * aby)));
+        const qx = ax + abx * tt, qy = ay + aby * tt, dx = b.x - qx, dy = b.y - qy, d = Math.hypot(dx, dy);
+        if (d < R && d > 0 && b.y > RY + 6) {
+          const nx = dx / d, ny = dy / d, vn = b.vx * nx + b.vy * ny;
+          b.x = qx + nx * R; b.y = qy + ny * R;
+          if (vn < 0) { b.vx -= 1.4 * vn * nx; b.vy -= 1.4 * vn * ny; b.vx *= .85; }
+        }
+      }
+      // falls into the opening
+      if (b.prevY < RY && b.y >= RY && b.vy > 0 && Math.abs(b.x - BX) < RX - 8) { b.layer = 'inside'; b.inside = 0; }
+    } else {
+      b.inside += dt;
+      const f = Math.max(0, (b.y - RY) / (FB - RY)), half = RX - 14 * f - R;
+      if (b.x < BX - half) { b.x = BX - half; b.vx = Math.abs(b.vx) * .3; }
+      if (b.x > BX + half) { b.x = BX + half; b.vx = -Math.abs(b.vx) * .3; }
+      if (b.y + R > FB) { b.y = FB - R; b.vy *= -.25; b.vx *= .6; }
+    }
+    // floor
+    if (b.y + R >= FLOOR && b.layer === 'front') {
+      b.y = FLOOR - R;
+      if (b.vy > 60) { b.vy *= -.45; b.vx *= .88; b.vr = b.vx * .01; if (b.vy > -90) b.vy = 0; } else b.vy = 0;
+      if (Math.abs(b.vy) < 1) { b.vx *= Math.exp(-3.2 * dt); b.vr = b.vx / R; }
+      b.rest = Math.abs(b.vx) < 14 && b.vy === 0 ? b.rest + dt : 0;
+    } else b.rest = 0;
+  }
+  const preview = (b0, vx, vy) => {
+    const b = { x: b0.x, y: b0.y, vx, vy, rot: 0, vr: 0, layer: 'front', rest: 0, prevY: b0.y }, out = [];
+    for (let i = 0; i < 100; i++) { sim(b, 1 / 60, true); out.push([b.x, b.y]); if (b.y + R > FLOOR || b.x > W + 60) break; }
+    return out;
+  };
+  const launchV = () => {   // velocity for the current pull
+    const dx = ball.x - pull.x, dy = ball.y - pull.y, len = Math.hypot(dx, dy), k = Math.min(len, MAXPULL) / (len || 1);
+    return { vx: dx * k * POWER, vy: dy * k * POWER, len: Math.min(len, MAXPULL) };
+  };
+
+  /* ---------- input ---------- */
+  cv.addEventListener('pointerdown', e => {
+    if (state !== 'ready') return;
+    const p = toWorld(e.clientX, e.clientY);
+    if (Math.hypot(p.x - ball.x, p.y - ball.y) > 120) return;
+    cv.setPointerCapture(e.pointerId); cv.classList.add('aim');
+    state = 'aiming'; pull = p; say('');
+  });
+  cv.addEventListener('pointermove', e => { if (state === 'aiming') pull = toWorld(e.clientX, e.clientY); });
+  const release = () => {
+    if (state !== 'aiming') return;
+    cv.classList.remove('aim');
+    const v = launchV();
+    if (v.len < 18) { state = 'ready'; pull = null; pts = []; say('Drag back to aim. <b>Let go.</b>'); return; }
+    ball.vx = v.vx; ball.vy = v.vy; ball.vr = v.vx * .006;
+    state = 'flying'; t0 = now; pull = null; pts = [];
+  };
+  cv.addEventListener('pointerup', release);
+  cv.addEventListener('pointercancel', release);
+  cv.addEventListener('lostpointercapture', release);
+
+  /* ---------- particles ---------- */
+  function puff() {
+    for (let i = 0; i < 26; i++) {
+      const a = -Math.PI / 2 + rnd(-.9, .9), v = rnd(80, 300);
+      parts.push({ x: BX + rnd(-40, 40), y: RY - 4, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: rnd(.6, 1.2), s: rnd(1.6, 4.4), col: i % 3 ? '#ffffff' : i % 2 ? '#c9d1dc' : '#12161c', sq: Math.random() < .6, rot: rnd(0, 6) });
+    }
+  }
+
+  /* ---------- loop ---------- */
+  let last = performance.now();
+  function frame(ms) {
+    const dt = Math.min(.04, (ms - last) / 1000); last = ms; now = ms / 1000;
+    const el = now - t0;
+
+    // state machine
+    if (state === 'dropin' && el > .8) { state = 'note'; t0 = now; }
+    else if (state === 'note' && el > .9) { state = 'crumple'; t0 = now; }
+    else if (state === 'crumple' && el > 1.9) { state = 'fall'; t0 = now; ball.y = PCY; ball.vy = -40; }
+    if (state === 'fall') {
+      for (let i = 0; i < 2; i++) sim(ball, dt / 2, false);
+      if (ball.rest > .3) { ball.vx = 0; state = 'ready'; t0 = now; say('Drag back to aim. <b>Let go.</b>'); }
+    }
+    if (state === 'flying') {
+      for (let i = 0; i < 4; i++) sim(ball, dt / 4, false);
+      if (ball.layer === 'inside' && ball.inside > .45) { state = 'success'; t0 = now; puff(); say('<b>Gone.</b>'); }
+      else if (ball.layer === 'front' && (ball.rest > .7 || ball.x > W + 140 || ball.x < -140 || el > 7)) { state = 'miss'; t0 = now; say('So close. <b>Again.</b>'); }
+    }
+    if ((state === 'success' && el > 1.8) || (state === 'miss' && el > 1.5)) newRound();
+
+    if (state === 'aiming' && pull) {
+      const v = launchV();
+      pts = preview(ball, v.vx, v.vy);
+    }
+
+    // draw
+    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, cw, ch);
+    c.setTransform(dpr * sc, 0, 0, dpr * sc, dpr * ox, dpr * oy);
+
+    const fl = c.createLinearGradient(0, FLOOR - 6, 0, H + 80); fl.addColorStop(0, 'rgba(60,75,100,.07)'); fl.addColorStop(1, 'rgba(60,75,100,0)');
+    c.fillStyle = fl; c.fillRect(-400, FLOOR - 6, W + 800, H + 200);
+    const shadow = (x, w, a) => { c.save(); c.translate(x, FLOOR + 6); c.scale(1, .16); const g = c.createRadialGradient(0, 0, 2, 0, 0, w); g.addColorStop(0, `rgba(40,55,80,${a})`); g.addColorStop(1, 'rgba(40,55,80,0)'); c.fillStyle = g; c.beginPath(); c.arc(0, 0, w, 0, 6.283); c.fill(); c.restore(); };
+    shadow(BX, 96, .3);
+
+    drawBinBack();
+
+    const showBall = state === 'ready' || state === 'aiming' || state === 'flying' || state === 'miss' || state === 'fall' || (state === 'success' && ball.layer !== 'inside');
+    if (ball.layer === 'inside') {   // falling inside: hidden by the front wall
+      drawCrumple(ball.x, ball.y, 1, 1, ball.rot);
+    }
+    drawBinFront();
+
+    if (state === 'dropin' || state === 'note' || state === 'crumple') {
+      const k = state === 'crumple' ? Math.min(1, el / 1.9) : 0;
+      const a = state === 'dropin' ? ease(el / .6) : 1;
+      const drop = state === 'dropin' ? (1 - ease(el / .8)) * -120 : 0;
+      const sx = state === 'crumple' ? Math.sin(el * 38) * 1.4 * (1 - k) : 0;
+      shadow(PCX, 70 + 20 * (1 - k), .14 * a);
+      drawCrumple(PCX + sx, PCY + drop + (state === 'crumple' ? ease(k) * 0 : 0), k, a, state === 'crumple' ? k * .5 : 0);
+    } else if (showBall && ball.layer === 'front') {
+      shadow(ball.x, 30 + 8 * Math.max(0, 1 - (FLOOR - ball.y) / 300), .24 * Math.max(.25, 1 - (FLOOR - ball.y) / 380));
+      drawCrumple(ball.x, ball.y, 1, 1, ball.rot);
+    }
+
+    // aim: pull line + projected path
+    if (state === 'aiming' && pull) {
+      const v = launchV();
+      const dx = pull.x - ball.x, dy = pull.y - ball.y, len = Math.hypot(dx, dy), cl = Math.min(len, MAXPULL) / (len || 1);
+      c.strokeStyle = 'rgba(18,22,28,.22)'; c.lineWidth = 1.5; c.setLineDash([3, 5]); c.lineCap = 'round';
+      c.beginPath(); c.moveTo(ball.x, ball.y); c.lineTo(ball.x + dx * cl, ball.y + dy * cl); c.stroke(); c.setLineDash([]);
+      c.fillStyle = 'rgba(18,22,28,.9)'; c.beginPath(); c.arc(ball.x + dx * cl, ball.y + dy * cl, 5, 0, 6.283); c.fill();
+      pts.forEach(([x, y], i) => {
+        if (i < 3 || i % 3) return;
+        const f = i / pts.length;
+        c.globalAlpha = Math.max(.12, .9 - f * .75); c.fillStyle = '#12161c';
+        c.beginPath(); c.arc(x, y, 3.6 * (1 - f * .45), 0, 6.283); c.fill();
+      });
+      c.globalAlpha = 1;
+    }
+
+    // particles
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i]; p.life += dt; if (p.life > p.max) { parts.splice(i, 1); continue; }
+      p.vy += 700 * dt; p.vx *= .985; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += dt * 8;
+      c.globalAlpha = 1 - p.life / p.max; c.save(); c.translate(p.x, p.y); c.rotate(p.rot); c.fillStyle = p.col;
+      if (p.sq) c.fillRect(-p.s / 2, -p.s * .35, p.s, p.s * .7); else { c.beginPath(); c.arc(0, 0, p.s / 2, 0, 6.283); c.fill(); }
+      if (p.col === '#ffffff') { c.strokeStyle = 'rgba(120,135,155,.4)'; c.lineWidth = .6; c.strokeRect(-p.s / 2, -p.s * .35, p.s, p.s * .7); }
+      c.restore();
+    }
+    c.globalAlpha = 1;
+    requestAnimationFrame(frame);
+  }
+
+  addEventListener('resize', resize);
+  resize();
+  Promise.race([document.fonts.load('400 12px "IBM Plex Mono"'), new Promise(r => setTimeout(r, 2500))]).then(() => {
+    makePaper(); now = performance.now() / 1000; newRound(); requestAnimationFrame(frame);
+  });
+  window.__toss = { get state() { return state; } };   // for testing
+}
+</script>
+</body>
+</html>
