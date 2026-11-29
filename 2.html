@@ -47,8 +47,12 @@
   .bg { position: absolute; inset: 0; z-index: 0; transition: opacity 1.4s ease, filter 1.4s ease;
     background:
       linear-gradient(200deg, rgba(255,230,210,.12), transparent 28%),
-      radial-gradient(80% 46% at 50% 33%, color-mix(in srgb, var(--glow-2) 70%, var(--glow-1)) 0%, var(--glow-2) 22%, var(--glow-3) 56%, #000 82%); }
+      radial-gradient(120% 62% at 50% 0%, color-mix(in srgb, var(--glow-2) 70%, var(--glow-1)) 0%, var(--glow-2) 24%, var(--glow-3) 58%, #000 92%); }
   .note .bg, .burn .bg { opacity: .3; filter: saturate(.7); }
+
+  .wash { position: absolute; left: 0; right: 0; top: 0; height: 240%; z-index: 4; pointer-events: none; transform: translateY(-100%);
+    background: linear-gradient(to bottom, transparent 0%, color-mix(in srgb, var(--glow-3) 85%, transparent) 18%, var(--glow-2) 36%,
+      color-mix(in srgb, var(--glow-1) 70%, var(--glow-2)) 50%, var(--glow-2) 64%, color-mix(in srgb, var(--glow-3) 85%, transparent) 82%, transparent 100%); }
 
   /* the burn engine draws the paper here */
   #burnHost { position: absolute; inset: 0; z-index: 1; }
@@ -114,6 +118,7 @@
     <span class="key r" style="top:262px;height:100px"></span>
     <div class="screen listen" id="screen">
       <div class="bg"></div>
+      <div class="wash" id="wash"></div>
       <div class="grain"></div>
       <div id="burnHost" data-burn="embed" data-paper-w=".86" data-speed="1.7"><canvas id="gl"></canvas><canvas id="fx"></canvas></div>
 
@@ -212,7 +217,7 @@
   og.attachShader(op, sh(og.FRAGMENT_SHADER, `
     precision highp float;
     varying vec2 uv;
-    uniform float t, lv;
+    uniform float t, lv, kick;
     uniform vec3 c1, c2, c3;
     float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
@@ -250,6 +255,8 @@
       col += mix(c2, c1, side) * fres * (1.1 + .8 * lv) * (.25 + side);
       col += mix(c1, c2, .35) * smoothstep(.5, 1., r) * .24;          // inner glow from the rim
       col += vec3(1., .95, .9) * pow(fres * side, 3.) * 1.2;
+      float ring = exp(-pow((r - (1. - kick) * .95) * 7., 2.)) * kick;    // each word sends a soft ring outward
+      col += mix(c1, vec3(1.), .4) * ring * .55;
       float a = (1. - smoothstep(.975, 1., r)) * clamp(.22 + fres * 1.5 + smoothstep(.5, 1., r) * .2 + rib * .9 + rib2 * .6 + sheet * .25, 0., 1.);
       gl_FragColor = vec4(col * a, a);
     }`));
@@ -262,20 +269,21 @@
   og.viewport(0, 0, orbCanvas.width, orbCanvas.height);
 
   // synthetic voice level drives the orb
-  let speaking = false, burst = 0, level = 0, orbT = 0;
+  let speaking = false, burst = 0, level = 0, orbT = 0, kick = 0;
   {
     let last = performance.now();
     const tick = now => {
       const dt = Math.min(.05, (now - last) / 1000), t = now / 1000; last = now;
-      burst *= Math.exp(-dt * 2.5);
-      const target = speaking ? .35 + .5 * burst : .1 + .04 * Math.sin(t * .8);
-      level += (target - level) * (1 - Math.exp(-dt * 2.5));   // slow, soothing response
-      orbT += dt * (.35 + level * .5);                          // phase, so speed changes stay smooth
+      burst *= Math.exp(-dt * 3);
+      kick *= Math.exp(-dt * 2.2);
+      const target = speaking ? .35 + .55 * burst : .1 + .04 * Math.sin(t * .8);
+      level += (target - level) * (1 - Math.exp(-dt * (target > level ? 7 : 2.2)));   // quick lift on a word, slow settle
+      orbT += dt * (.85 + level * 1.6);                         // phase, so speed changes stay smooth
       if (!screen.classList.contains('burn')) {
-        og.uniform1f(ou('t'), orbT); og.uniform1f(ou('lv'), level);
+        og.uniform1f(ou('t'), orbT); og.uniform1f(ou('lv'), level); og.uniform1f(ou('kick'), kick);
         og.clear(og.COLOR_BUFFER_BIT); og.drawArrays(og.TRIANGLE_STRIP, 0, 4);
       }
-      $('orbWrap').style.transform = `scale(${1 + level * .06})`;
+      $('orbWrap').style.transform = `scale(${1 + level * .045 + kick * .03})`;
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -313,6 +321,7 @@
     speaking = true;
     for (const s of words) {
       current = s; s.classList.add('on'); burst = 1;
+      if (kick < .35) kick = 1;   // a ring per word, without stacking on fast words
       const w = s.textContent;
       let gap = 105 + w.length * 20;
       if (/[.?!]$/.test(w)) gap += 340; else if (/[,…]$/.test(w)) gap += 190;
@@ -323,10 +332,15 @@
   }
 
   async function toNote() {
+    // the gradient pours down from the top, covers everything, and the note is left behind as it drains away
+    const dur = 2400 / SPEED;
+    $('wash').animate([{ transform: 'translateY(-100%)' }, { transform: 'translateY(-30%)', offset: .45 }, { transform: 'translateY(42%)' }],   // % of its 240% height: core covers the screen mid-way
+      { duration: dur, easing: 'cubic-bezier(.45,0,.35,1)' });
+    await sleep(700);
     setScene('note', 'Your note');
     await sleep(250);
-    Burn.begin();                 // paper sharpens out of a large blur: the words become the note
-    await sleep(3000);
+    Burn.begin();                 // paper sharpens out of a large blur under the wash
+    await sleep(2800);
   }
 
   /* ---------- lighter flame: a live canvas flame that licks upward ---------- */
