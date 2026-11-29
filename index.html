@@ -438,8 +438,8 @@ const gust = { u: .5, v: .5, k: 0, px: 0, py: 0 };
 
 function layout() {
   vw = innerWidth; vh = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
-  Ph = vh * .74; Pw = Ph * ASPECT;
-  if (Pw > vw * .9) { Pw = vw * .9; Ph = Pw / ASPECT; }
+  Ph = vh * .84; Pw = Ph * ASPECT;
+  if (Pw > vw * .94) { Pw = vw * .94; Ph = Pw / ASPECT; }
   D = Math.max(1000, Math.max(vw, vh) * 1.4);
   cx = vw / 2; cy = vh / 2; sizeScale = Pw / 420;
   for (const c of [glc, fxc]) { c.width = Math.round(vw * dpr); c.height = Math.round(vh * dpr); }
@@ -472,6 +472,7 @@ function pick(sx, sy) {
   return { u: lx / Pw + .5, v: ly / Ph + .5, w: toWorld(lx, ly, 2) };
 }
 function uvWorld(u, v) { return toWorld((u - .5) * Pw, (v - .5) * Ph, 2); }
+function inSheet(uv) { return uv.u > 0 && uv.u < 1 && uv.v > 0 && uv.v < 1; }
 function onPaper(uv) {
   if (uv.u < .01 || uv.u > .99 || uv.v < .01 || uv.v > .99) return false;
   const k = Math.min(GH - 1, uv.v * GH | 0) * GW + Math.min(GW - 1, uv.u * GW | 0);
@@ -624,28 +625,28 @@ glc.addEventListener('pointerdown', e => {
   if (!canBurn()) return;
   ptr.down = true; ptr.downAt = now; glc.setPointerCapture(e.pointerId);
   if (onPaper(uv)) {
-    igniteUV(uv.u, uv.v, 4.5, 1.1); burst(uv.w); ptr.last = uv;
+    igniteUV(uv.u, uv.v, 7, 1.4); burst(uv.w); ptr.last = uv;
     if (state === 'ready') { state = 'burning'; hintEl.style.opacity = 0; }
-  } else ptr.last = null;
+  } else ptr.last = inSheet(uv) ? uv : null;
 });
 glc.addEventListener('pointermove', e => {
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (const ev of (evs.length ? evs : [e])) {
     const uv = updatePtr(ev);
     if (!ptr.down || !canBurn()) continue;
-    const ok = onPaper(uv);
-    if (ok && ptr.last) {
+    const ok = onPaper(uv), inside = inSheet(uv);
+    if (inside && ptr.last) {   // drag the fire along the whole path, even across holes
       const du = uv.u - ptr.last.u, dv = uv.v - ptr.last.v;
       const steps = Math.max(1, Math.ceil(Math.hypot(du * GW, dv * GH) / .7));
       for (let s = 1; s <= steps; s++) {
         const su = ptr.last.u + du * s / steps, sv = ptr.last.v + dv * s / steps;
-        igniteUV(su, sv, 3.4, .8);
+        igniteUV(su, sv, 5.5, 1);
       }
       for (let s = 0; s < Math.min(2, steps); s++)
         spawnEmber(uv.w, (Math.random() - .5) * 70 - du * 900, -(20 + Math.random() * 70) - dv * 900, .5 + Math.random() * 1.1);
-    } else if (ok) { igniteUV(uv.u, uv.v, 4, 1); burst(uv.w); }
+    } else if (ok) { igniteUV(uv.u, uv.v, 6, 1.2); burst(uv.w); }
     if (ok && state === 'ready') { state = 'burning'; hintEl.style.opacity = 0; }
-    ptr.last = ok ? uv : null;
+    ptr.last = inside ? uv : null;
   }
 });
 const up = () => { ptr.down = false; ptr.last = null; };
@@ -693,7 +694,7 @@ function frame(ms) {
 
   // holding still keeps feeding the fire like a match held to the page
   if (ptr.down && ptr.last && canBurn()) {
-    igniteUV(ptr.last.u, ptr.last.v, 3 + Math.min(4, (now - ptr.downAt) * 1.5), .6);
+    igniteUV(ptr.last.u, ptr.last.v, 5 + Math.min(5, (now - ptr.downAt) * 1.5), .8);
     if (Math.random() < .3) spawnEmber(uvWorld(ptr.last.u, ptr.last.v), (Math.random() - .5) * 50, -(40 + Math.random() * 60), .6 + Math.random());
   }
   if (state === 'burning' || state === 'finale' || state === 'gone') {
