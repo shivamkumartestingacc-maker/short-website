@@ -8,14 +8,15 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;500;600&family=Inter:wght@400;500;600&family=Cormorant+Garamond:ital,wght@1,400&display=swap" rel="stylesheet">
 <style>
-  /* ---- change the look here ---- */
+  /* ---- change the look here (hex colours; the orb reads these too) ---- */
   :root {
-    --glow-1: #3ff2c4;    /* brightest teal: orb, top light */
-    --glow-2: #0c9c7e;    /* mid teal */
-    --glow-3: #04332b;    /* deep teal before black */
-    --stage-1: #0b6f5f;   /* backdrop around the phone */
-    --stage-2: #010d0b;
-    --ink: #f2fffb;       /* transcript + UI text */
+    --glow-1: #ffb36b;    /* brightest: orb ribbons, top light */
+    --glow-2: #c2461c;    /* ember */
+    --glow-3: #3b0f08;    /* deep warm before black */
+    --orb-accent: #ff5a6e;/* second ribbon colour inside the orb */
+    --stage-1: #6b2412;   /* backdrop around the phone */
+    --stage-2: #0d0403;
+    --ink: #fff6ee;       /* transcript + UI text */
   }
 
   html, body { margin: 0; height: 100%; overflow: hidden; color: var(--ink);
@@ -38,11 +39,11 @@
   .status .icons { display: flex; gap: 6px; align-items: center; }
 
   /* background light */
-  .bg { position: absolute; inset: 0; z-index: 0; transition: opacity 1.6s ease, filter 1.6s ease;
+  .bg { position: absolute; inset: 0; z-index: 0; transition: opacity 1.4s ease, filter 1.4s ease;
     background:
-      linear-gradient(200deg, rgba(255,255,255,.16), transparent 28%),
-      radial-gradient(80% 48% at 50% 34%, var(--glow-1) 0%, var(--glow-2) 32%, var(--glow-3) 60%, #000 84%); }
-  .note .bg, .burn .bg { opacity: .32; filter: saturate(.7); }
+      linear-gradient(200deg, rgba(255,230,210,.12), transparent 28%),
+      radial-gradient(80% 46% at 50% 33%, color-mix(in srgb, var(--glow-2) 70%, var(--glow-1)) 0%, var(--glow-2) 22%, var(--glow-3) 56%, #000 82%); }
+  .note .bg, .burn .bg { opacity: .3; filter: saturate(.7); }
 
   /* the burn engine draws the paper here */
   #burnHost { position: absolute; inset: 0; z-index: 1; }
@@ -51,69 +52,49 @@
   .ui { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
   .head { position: absolute; top: 62px; left: 0; right: 0; height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; }
   .head .btn { width: 36px; height: 36px; display: grid; place-items: center; }
-  .title { position: absolute; left: 0; right: 0; text-align: center; font: 500 19px/44px Inter, system-ui, sans-serif; transition: opacity .5s ease; }
+  .title { position: absolute; left: 0; right: 0; text-align: center; font: 500 19px/44px Inter, system-ui, sans-serif; transition: opacity .4s ease; }
 
-  .orb-wrap { position: absolute; left: 50%; top: 292px; width: 226px; height: 226px; margin: -113px 0 0 -113px;
-    transition: opacity 1.1s ease, filter 1.1s ease, translate 1.1s ease, scale 1.1s ease; }
-  .orb-glow { position: absolute; inset: -110px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--glow-1) 55%, transparent), transparent 62%); filter: blur(16px); }
-  .orb { position: absolute; inset: 0; border-radius: 50%;
-    background: radial-gradient(circle at 50% 28%, #d3fff3 0%, var(--glow-1) 34%, color-mix(in srgb, var(--glow-1) 45%, var(--glow-2)) 64%, var(--glow-2) 100%);
-    box-shadow: inset 0 2px 1px rgba(255,255,255,.6), inset 0 -26px 44px rgba(0,50,40,.45), 0 0 48px color-mix(in srgb, var(--glow-1) 50%, transparent); }
-  .ring { position: absolute; border-radius: 50%; border: 1.5px solid rgba(225,255,246,.6); inset: -5px; }
-  .ring.b { inset: -11px; border-width: 1px; border-color: rgba(225,255,246,.32); }
-  .mark { position: absolute; inset: 0; display: grid; place-items: center; }
+  /* the assistant: a glass sphere with light flowing inside (WebGL) */
+  .orb-wrap { position: absolute; left: 50%; top: 286px; width: 230px; height: 230px; margin: -115px 0 0 -115px;
+    transition: opacity .9s ease, filter .9s ease, translate .9s ease, scale .9s ease; }
+  .orb-glow { position: absolute; inset: -120px; border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--glow-2) 60%, transparent), transparent 60%); filter: blur(18px); }
+  #orb { position: absolute; inset: 0; width: 100%; height: 100%; }
   .note .orb-wrap, .burn .orb-wrap { opacity: 0; scale: .35; filter: blur(14px); translate: 0 40px; }
 
-  .transcript { position: absolute; left: 34px; right: 34px; top: 452px; height: 200px; overflow: hidden;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 46%); mask-image: linear-gradient(to bottom, transparent 0, #000 46%);
-    transition: opacity 1.2s ease, filter 1.2s ease, transform 1.2s cubic-bezier(.5,0,.2,1); }
-  .lines { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font: 500 23px/1.45 Inter, system-ui, sans-serif; letter-spacing: -.01em; }
-  .w { opacity: 0; filter: blur(9px); color: rgba(242,255,251,.4); transition: opacity .55s ease, filter .7s ease, color 1.4s ease .4s; }
-  .w.on { opacity: 1; filter: blur(0); color: var(--ink); }
+  /* transcript: every word is laid out up front, so nothing reflows while it appears */
+  .transcript { position: absolute; left: 30px; right: 30px; top: 438px; height: 212px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, rgba(0,0,0,.25) 30%, #000 70%, #000 90%, transparent 100%);
+            mask-image: linear-gradient(to bottom, transparent 0, rgba(0,0,0,.25) 30%, #000 70%, #000 90%, transparent 100%);
+    transition: opacity 1s ease, filter 1s ease, transform 1s cubic-bezier(.5,0,.2,1); }
+  .lines { position: absolute; left: 0; right: 0; top: 0; text-align: center; font: 500 23px/1.45 Inter, system-ui, sans-serif; letter-spacing: -.01em; will-change: transform; }
+  .w { display: inline-block; opacity: 0; filter: blur(7px); transform: translateY(.3em) scale(.88); transform-origin: 50% 80%;
+    color: rgba(255,246,238,.55); transition: opacity .55s ease, filter .7s ease, transform .75s cubic-bezier(.2,.7,.2,1), color 1.4s ease .4s; }
+  .w.on { opacity: 1; filter: blur(0); transform: none; color: var(--ink); }
   .note .transcript, .burn .transcript { opacity: 0; filter: blur(12px); transform: translateY(-150px) scale(.7); }
 
-  .controls { position: absolute; left: 0; right: 0; bottom: 36px; height: 150px; display: flex; align-items: center; justify-content: space-between; padding: 0 26px; transition: opacity .8s ease, transform .8s ease; }
+  .controls { position: absolute; left: 0; right: 0; bottom: 36px; height: 150px; display: flex; align-items: center; justify-content: space-between; padding: 0 26px; transition: opacity .7s ease, transform .7s ease; }
   .round { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px rgba(255,255,255,.07); }
   .mic { position: relative; width: 150px; height: 150px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle, rgba(255,255,255,.045) 0 50%, rgba(255,255,255,.025) 51% 100%); }
-  .mic-core { position: relative; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: #17191a; box-shadow: inset 0 0 0 1px rgba(255,255,255,.09), 0 6px 18px rgba(0,0,0,.5); }
+  .mic-core { position: relative; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: #1a1614; box-shadow: inset 0 0 0 1px rgba(255,255,255,.09), 0 6px 18px rgba(0,0,0,.5); }
   .mic::after { content: ''; position: absolute; inset: 42px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--glow-1) 60%, transparent); opacity: 0; }
   .listen .mic::after { animation: pulse 1.8s ease-out infinite; }
   @keyframes pulse { from { transform: scale(1); opacity: .7; } to { transform: scale(2.1); opacity: 0; } }
   .note .controls, .burn .controls { opacity: 0; transform: translateY(30px); }
 
-  .outro { position: absolute; left: 0; right: 0; top: 50%; margin-top: -24px; text-align: center; opacity: 0; transition: opacity 1.6s ease;
+  .outro { position: absolute; left: 0; right: 0; top: 50%; margin-top: -24px; text-align: center; opacity: 0; transition: opacity 1.4s ease;
     font: italic 400 34px/48px 'Cormorant Garamond', Georgia, serif; color: rgba(242,236,224,.8); }
   .outro.on { opacity: 1; }
 
-  /* lighter: (0,0) is the tip of the flame */
-  .lighter { position: absolute; z-index: 3; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .5s ease; pointer-events: none; }
+  /* lighter: photo cut-out with a live flame. (0,0) is the tip of the flame */
+  .lighter { position: absolute; z-index: 3; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity .45s ease; pointer-events: none; }
   .lighter.on { opacity: 1; }
-  .lt-gold { background:
-      repeating-linear-gradient(90deg, rgba(255,255,255,.08) 0 1px, transparent 1px 3px),
-      linear-gradient(90deg, #6a4818 0%, #c49442 14%, #f3d98f 32%, #fff4d2 41%, #d8aa55 62%, #a7752e 82%, #5a3c12 100%); }
-  .lt-body { position: absolute; left: -33px; top: 74px; width: 66px; height: 96px; border-radius: 5px 5px 12px 12px;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.65), inset 0 -8px 12px rgba(80,50,10,.45), 0 22px 30px rgba(0,0,0,.55); }
-  .lt-body::before { content: ''; position: absolute; left: 0; right: 0; top: 11px; height: 1px; background: rgba(90,58,18,.55); box-shadow: 0 1px 0 rgba(255,236,190,.4); }
-  .lt-body b { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font: 500 17px/1 Caveat, cursive;
-    color: rgba(105,68,22,.6); text-shadow: 0 1px 0 rgba(255,240,205,.55); }
-  .lt-chim { position: absolute; left: -25px; top: 48px; width: 50px; height: 28px; border-radius: 3px 3px 0 0;
-    background: linear-gradient(90deg, #77797b, #e8eaec 32%, #b3b6b9 60%, #626568); }
-  .lt-chim i { position: absolute; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: #1d1d1d; box-shadow: inset 0 1px 1px #000; }
-  .lt-wheel { position: absolute; left: 8px; top: 38px; width: 21px; height: 21px; border-radius: 50%;
-    background: repeating-conic-gradient(#3b3b3b 0 10deg, #9a9a9a 10deg 20deg); box-shadow: inset 0 0 0 2.5px #707070; }
-  .lt-cam { position: absolute; left: 23px; top: 62px; width: 10px; height: 13px; border-radius: 2px; background: linear-gradient(90deg, #7b5520, #e6c27a, #8a6024); }
-  .lt-lid { position: absolute; left: -33px; top: 10px; width: 66px; height: 64px; border-radius: 12px 12px 3px 3px; transform-origin: 0 100%;
-    transform: rotate(0deg); transition: transform .32s cubic-bezier(.3,1.5,.5,1);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.6), inset 0 6px 12px rgba(255,240,200,.2), 0 10px 18px rgba(0,0,0,.4); }
-  .lighter.open .lt-lid { transform: rotate(-50deg); }
-  .lt-flame, .lt-glow, .lt-blue { position: absolute; transform-origin: 50% 100%; }
-  .lt-glow { left: -60px; top: -46px; width: 120px; height: 120px; border-radius: 50%;
-    background: radial-gradient(circle at 50% 62%, rgba(255,170,60,.55), rgba(255,110,30,.18) 40%, transparent 70%); filter: blur(6px); }
-  .lt-flame { left: -11px; top: 0; width: 22px; height: 50px; border-radius: 50% 50% 50% 50% / 72% 72% 28% 28%;
-    background: radial-gradient(ellipse 60% 70% at 50% 82%, #fffdf0 0 22%, #ffe08a 38%, #ff9a2a 62%, rgba(255,80,10,0) 80%); filter: blur(.5px); }
-  .lt-blue { left: -6px; top: 36px; width: 12px; height: 12px; border-radius: 50%; background: rgba(110,150,255,.55); filter: blur(1.5px); }
-  .touch { position: absolute; left: -24px; top: 104px; width: 48px; height: 48px; border-radius: 50%;
-    background: rgba(255,255,255,.12); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35), 0 0 0 7px rgba(255,255,255,.04); transition: opacity .3s; }
+  .lt-glow { position: absolute; left: -80px; top: -50px; width: 160px; height: 160px; border-radius: 50%;
+    background: radial-gradient(circle at 50% 55%, rgba(255,170,70,.5), rgba(255,110,30,.16) 42%, transparent 70%); filter: blur(6px); }
+  #flame { position: absolute; left: -35px; top: -12px; width: 70px; height: 96px; }
+  .lt-img { position: absolute; left: -79px; top: 26px; width: 120px; filter: drop-shadow(0 18px 22px rgba(0,0,0,.55)); }
+  .touch { position: absolute; left: -22px; top: 150px; width: 46px; height: 46px; border-radius: 50%;
+    background: rgba(255,255,255,.12); box-shadow: inset 0 0 0 1.5px rgba(255,255,255,.35), 0 0 0 7px rgba(255,255,255,.04); }
 </style>
 </head>
 <body>
@@ -125,7 +106,7 @@
     <span class="key r" style="top:262px;height:100px"></span>
     <div class="screen listen" id="screen">
       <div class="bg"></div>
-      <div id="burnHost" data-burn="embed" data-paper-w=".86"><canvas id="gl"></canvas><canvas id="fx"></canvas></div>
+      <div id="burnHost" data-burn="embed" data-paper-w=".86" data-speed="1.7"><canvas id="gl"></canvas><canvas id="fx"></canvas></div>
 
       <div class="ui">
         <div class="head">
@@ -136,15 +117,10 @@
 
         <div class="orb-wrap" id="orbWrap">
           <div class="orb-glow" id="orbGlow"></div>
-          <div class="ring b" id="ringB"></div>
-          <div class="orb"></div>
-          <div class="ring" id="ringA"></div>
-          <div class="mark">
-            <svg width="70" height="70" viewBox="0 0 70 70" fill="#fff"><path d="M35 4c3 14 7 22 15 27-9 1-13 6-15 15-2-9-6-14-15-15 8-5 12-13 15-27Z"/><path d="M50 40c1.5 6 4 9 9 11-5 1-8 4-9 9-1-5-4-8-9-9 5-2 7.5-5 9-11Z" opacity=".85"/><path d="M22 46c1 4 3 6 6 7-3 1-5 3-6 6-1-3-3-5-6-6 3-1 5-3 6-7Z" opacity=".7"/></svg>
-          </div>
+          <canvas id="orb"></canvas>
         </div>
 
-        <div class="transcript"><div class="lines" id="lines"></div></div>
+        <div class="transcript" id="transcript"><div class="lines" id="lines"></div></div>
 
         <div class="controls">
           <span class="round"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 10h10M7 14h6"/></svg></span>
@@ -157,13 +133,8 @@
 
       <div class="lighter" id="lighter">
         <div class="lt-glow" id="ltGlow"></div>
-        <div class="lt-lid lt-gold"></div>
-        <div class="lt-chim"><i style="left:7px"></i><i style="left:19px"></i><i style="left:7px;top:18px"></i></div>
-        <div class="lt-wheel" id="ltWheel"></div>
-        <div class="lt-cam lt-gold"></div>
-        <div class="lt-blue" id="ltBlue"></div>
-        <div class="lt-flame" id="ltFlame"></div>
-        <div class="lt-body lt-gold"><b>let it go</b></div>
+        <canvas id="flame"></canvas>
+        <img class="lt-img" src="lighter.webp" alt="" draggable="false">
         <div class="touch"></div>
       </div>
 
@@ -190,7 +161,7 @@
   const SPEED = +Q.get('speed') || 1;    // ?speed=1.5 plays faster
   let START = Q.get('scene');            // ?scene=note or ?scene=burn starts there (first loop only)
   const $ = id => document.getElementById(id);
-  const screen = $('screen'), lines = $('lines'), lighter = $('lighter'), flame = $('ltFlame'), glowEl = $('ltGlow');
+  const screen = $('screen'), lines = $('lines'), lighter = $('lighter');
   const sleep = ms => new Promise(r => setTimeout(r, ms / SPEED));
   const tween = (ms, fn, ease = t => t) => new Promise(done => {
     const t0 = performance.now(), dur = ms / SPEED;
@@ -199,6 +170,9 @@
   });
   const easeOut = t => 1 - (1 - t) ** 3, easeInOut = t => t < .5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
   const lerp = (a, b, t) => a + (b - a) * t;
+  const css = getComputedStyle(document.documentElement);
+  const rgb = name => { const h = css.getPropertyValue(name).trim().replace('#', ''); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255); };
+  const dpr = Math.min(2, devicePixelRatio || 1);
 
   // fit the phone to the window
   const phone = $('phone');
@@ -209,84 +183,180 @@
     screen.className = 'screen ' + name;
     const t = $('title');
     t.style.opacity = 0;
-    setTimeout(() => { t.textContent = title; t.style.opacity = 1; }, 450);
+    setTimeout(() => { t.textContent = title; t.style.opacity = 1; }, 400);
   }
 
-  // ---- voice: orb reacts to a synthetic voice level
-  let speaking = false, burst = 0, level = 0;
-  (function orbLoop(t0) {
+  /* ---------- the assistant orb: light ribbons flowing inside a glass sphere ---------- */
+  const orbCanvas = $('orb'), og = orbCanvas.getContext('webgl', { premultipliedAlpha: true, alpha: true });
+  orbCanvas.width = orbCanvas.height = Math.round(230 * dpr);
+  const sh = (type, src) => { const s = og.createShader(type); og.shaderSource(s, src); og.compileShader(s); return s; };
+  const op = og.createProgram();
+  og.attachShader(op, sh(og.VERTEX_SHADER, 'attribute vec2 p; varying vec2 uv; void main(){ uv = p; gl_Position = vec4(p, 0., 1.); }'));
+  og.attachShader(op, sh(og.FRAGMENT_SHADER, `
+    precision highp float;
+    varying vec2 uv;
+    uniform float t, lv;
+    uniform vec3 c1, c2, c3;
+    float h(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+    float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+      return mix(mix(h(i), h(i + vec2(1,0)), f.x), mix(h(i + vec2(0,1)), h(i + vec2(1,1)), f.x), f.y); }
+    float fbm(vec2 p){ float v = 0., a = .5; for (int i = 0; i < 4; i++){ v += a * n(p); p = p * 2.02 + 7.3; a *= .5; } return v; }
+    float fbm2(vec2 p){ return .65 * n(p) + .35 * n(p * 2.1 + 3.7); }
+    void main(){
+      vec2 p = uv * 1.08;
+      float r = length(p);
+      float z = sqrt(max(0., 1. - r * r));
+      float tt = t * (.32 + lv * .6);
+      float ca = cos(tt * .35), sa = sin(tt * .35);
+      vec2 q = mat2(ca, -sa, sa, ca) * p / (z + .7);       // slow swirl, bent over the sphere
+      vec2 w = vec2(fbm2(q * .9 + vec2(tt * .3, 0.)), fbm2(q * .9 + vec2(0., -tt * .25) + 5.2));
+      float f = fbm2(q * .8 + w * 1.6 + vec2(sin(tt * .5), cos(tt * .4)) * .5);
+      float d1 = abs(fract(f * 2.6 + tt * .12) - .5);
+      float d2 = abs(fract(f * 1.7 - w.x * .8 - tt * .09) - .5);
+      float rib  = exp(-d1 * d1 * 140.);                   // thin luminous silk lines
+      float rib2 = exp(-d2 * d2 * 90.);
+      float sheet = exp(-pow((f - .5 - .12 * sin(tt * .7)) * 4.5, 2.));   // broad soft veil
+      float fres = pow(1. - z, 2.4);
+      float side = .5 + .5 * dot(normalize(p + 1e-4), normalize(vec2(.55, -.6)));   // rim lit from lower right
+      vec3 col = c2 * (.08 + .12 * sheet);
+      col += mix(c1, vec3(1.), .25) * rib * (.95 + .5 * lv) * (.4 + .6 * z);
+      col += c3 * rib2 * (.65 + .45 * lv) * (.3 + .7 * z);
+      col += mix(c2, c1, .5) * sheet * .35;
+      col += mix(c2, c1, side) * fres * (1.1 + .8 * lv) * (.25 + side);
+      col += vec3(1., .95, .9) * pow(fres * side, 3.) * 1.2;
+      float a = (1. - smoothstep(.975, 1., r)) * clamp(.22 + fres * 1.5 + rib * .9 + rib2 * .6 + sheet * .25, 0., 1.);
+      gl_FragColor = vec4(col * a, a);
+    }`));
+  og.linkProgram(op); og.useProgram(op);
+  og.bindBuffer(og.ARRAY_BUFFER, og.createBuffer());
+  og.bufferData(og.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), og.STATIC_DRAW);
+  const pa = og.getAttribLocation(op, 'p'); og.enableVertexAttribArray(pa); og.vertexAttribPointer(pa, 2, og.FLOAT, false, 0, 0);
+  const ou = n => og.getUniformLocation(op, n);
+  og.uniform3fv(ou('c1'), rgb('--glow-1')); og.uniform3fv(ou('c2'), rgb('--glow-2')); og.uniform3fv(ou('c3'), rgb('--orb-accent'));
+  og.viewport(0, 0, orbCanvas.width, orbCanvas.height);
+
+  // synthetic voice level drives the orb
+  let speaking = false, burst = 0, level = 0, orbT = 0;
+  {
     let last = performance.now();
     const tick = now => {
       const dt = Math.min(.05, (now - last) / 1000), t = now / 1000; last = now;
       burst *= Math.exp(-dt * 5);
-      const target = speaking ? .25 + .75 * burst * (.65 + .35 * Math.sin(t * 23)) : .06 + .04 * Math.sin(t * 1.6);
-      level += (target - level) * (1 - Math.exp(-dt * 12));
-      $('orbWrap').style.transform = `scale(${1 + level * .07})`;
-      $('orbGlow').style.transform = `scale(${1 + level * .18})`;
-      $('orbGlow').style.opacity = .55 + level * .45;
-      const r = 3 + level * 8;
-      $('ringA').style.transform = `translate(${Math.cos(t * 1.3) * r}px, ${Math.sin(t * 1.7) * r}px)`;
-      $('ringB').style.transform = `translate(${Math.cos(t * 1.1 + 2) * r * 1.3}px, ${Math.sin(t * 1.4 + 1) * r * 1.3}px)`;
+      const target = speaking ? .3 + .7 * burst * (.65 + .35 * Math.sin(t * 23)) : .08 + .05 * Math.sin(t * 1.6);
+      level += (target - level) * (1 - Math.exp(-dt * 10));
+      orbT += dt * (1 + level * 1.5);
+      if (!screen.classList.contains('burn')) {
+        og.uniform1f(ou('t'), orbT); og.uniform1f(ou('lv'), level);
+        og.clear(og.COLOR_BUFFER_BIT); og.drawArrays(og.TRIANGLE_STRIP, 0, 4);
+      }
+      $('orbWrap').style.transform = `scale(${1 + level * .06})`;
+      $('orbGlow').style.transform = `scale(${1 + level * .2})`;
+      $('orbGlow').style.opacity = .5 + level * .5;
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-  })();
+  }
 
+  /* ---------- transcript ---------- */
   // what the person says = what ends up on the note (crossed-out words become self-corrections)
   const spoken = () => Burn.paras.map(p => p.t.replace(/~([^~]+)~/g, '$1…')).join(' ').split(' ');
-
-  function addWord(w) {
-    const before = lines.offsetHeight;
-    const s = document.createElement('span');
-    s.className = 'w'; s.textContent = w + ' ';
-    lines.append(s);
-    const grow = lines.offsetHeight - before;
-    if (grow) {   // new line: slide the block up instead of jumping
-      lines.style.transition = 'none'; lines.style.transform = `translateY(${grow}px)`;
-      lines.offsetHeight;
-      lines.style.transition = 'transform .5s cubic-bezier(.2,.7,.2,1)'; lines.style.transform = 'translateY(0)';
-    }
-    requestAnimationFrame(() => requestAnimationFrame(() => s.classList.add('on')));
+  let current = null, scrollY = 0;
+  {
+    let last = performance.now();
+    const tick = now => {   // keep the line being spoken low in the box; older lines drift up into the fade
+      const dt = Math.min(.05, (now - last) / 1000); last = now;
+      if (current) {
+        const target = 212 * .72 - (current.offsetTop + current.offsetHeight / 2);
+        scrollY += (Math.min(0, target) - scrollY) * (1 - Math.exp(-dt * 4));
+        lines.style.transform = `translateY(${scrollY}px)`;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }
 
   async function listen() {
-    lines.textContent = ''; lines.style.transform = '';
+    lines.textContent = ''; scrollY = 0; current = null; lines.style.transform = '';
+    const words = spoken().map(w => {
+      const s = document.createElement('span');
+      s.className = 'w'; s.textContent = w;
+      lines.append(s, ' ');
+      return s;
+    });
     setScene('listen', 'Voice chat');
-    await sleep(1400);
+    await sleep(900);
     speaking = true;
-    for (const w of spoken()) {
-      addWord(w); burst = 1;
-      let gap = 150 + w.length * 26;
-      if (/[.?!]$/.test(w)) gap += 480; else if (/[,…]$/.test(w)) gap += 260;
+    for (const s of words) {
+      current = s; s.classList.add('on'); burst = 1;
+      const w = s.textContent;
+      let gap = 105 + w.length * 20;
+      if (/[.?!]$/.test(w)) gap += 340; else if (/[,…]$/.test(w)) gap += 190;
       await sleep(gap);
     }
     speaking = false;
-    await sleep(1100);
+    await sleep(700);
   }
 
   async function toNote() {
     setScene('note', 'Your note');
-    await sleep(300);
+    await sleep(250);
     Burn.begin();                 // paper sharpens out of a large blur: the words become the note
-    await sleep(3800);
+    await sleep(3000);
   }
 
-  // ---- lighter
-  let flameOn = 0, flameTarget = 0, lx = 0, ly = 0;
-  const place = (x, y) => { lx = x; ly = y; lighter.style.transform = `translate(${x}px, ${y}px)`; Burn.air(x, y); };
-  (function flameLoop() {
+  /* ---------- lighter flame: a live canvas flame that licks upward ---------- */
+  const fc = $('flame'), fx2 = fc.getContext('2d');
+  fc.width = 70 * dpr; fc.height = 96 * dpr; fx2.scale(dpr, dpr);
+  let flameOn = 0, flameTarget = 0, lean = 0, lx = 0, ly = 0, vx = 0;
+  const LAYERS = [
+    { w: 9.5, h: 1, blur: 2.5, stops: [[0, 'rgba(255,120,40,.15)'], [.18, 'rgba(255,140,40,.85)'], [.6, 'rgba(255,105,25,.7)'], [1, 'rgba(255,60,10,0)']] },
+    { w: 6.5, h: .82, blur: 1.2, stops: [[0, 'rgba(255,210,140,.35)'], [.25, 'rgba(255,214,110,1)'], [.75, 'rgba(255,170,60,.55)'], [1, 'rgba(255,140,40,0)']] },
+    { w: 3.4, h: .5, blur: .6, stops: [[0, 'rgba(255,255,250,.5)'], [.3, 'rgba(255,253,235,1)'], [1, 'rgba(255,240,190,0)']] },
+  ];
+  function drawFlame(t) {
+    fx2.clearRect(0, 0, 70, 96);
+    if (flameOn < .02) return;
+    const baseY = 86, cx = 35, H = 80 * flameOn * (1 + .07 * Math.sin(t * 13) + .05 * Math.sin(t * 21 + 1));
+    fx2.globalCompositeOperation = 'lighter';
+    for (const L of LAYERS) {
+      const h = H * L.h, N = 18, left = [], right = [];
+      for (let i = 0; i <= N; i++) {
+        const s = i / N;
+        const wp = L.w * flameOn * (s < .22 ? Math.sin(s / .22 * Math.PI / 2) : Math.pow(1 - (s - .22) / .78, 1.25));
+        const sway = (Math.sin(s * 5 - t * 9) * 2.2 + Math.sin(s * 9.5 - t * 15) * 1.1) * s + lean * s * s;
+        const y = baseY - s * h;
+        left.push([cx + sway - wp, y]); right.push([cx + sway + wp, y]);
+      }
+      const g = fx2.createLinearGradient(0, baseY, 0, baseY - h);
+      L.stops.forEach(([o, c]) => g.addColorStop(o, c));
+      fx2.filter = `blur(${L.blur}px)`; fx2.fillStyle = g;
+      fx2.beginPath(); fx2.moveTo(...left[0]);
+      left.forEach(p => fx2.lineTo(...p)); right.reverse().forEach(p => fx2.lineTo(...p));
+      fx2.closePath(); fx2.fill();
+    }
+    fx2.filter = 'blur(2px)'; fx2.fillStyle = `rgba(110,150,255,${.4 * flameOn})`;   // blue root of the flame
+    fx2.beginPath(); fx2.ellipse(cx, baseY - 3, 4.5 * flameOn, 5 * flameOn, 0, 0, 6.283); fx2.fill();
+    fx2.filter = 'none'; fx2.globalCompositeOperation = 'source-over';
+  }
+  {
+    let last = performance.now();
     const tick = now => {
-      const t = now / 1000;
-      flameOn += (flameTarget - flameOn) * .12;
-      const h = flameOn * (1 + .08 * Math.sin(t * 17) + .05 * Math.sin(t * 29 + 1.3));
-      const sway = Math.sin(t * 7) * 4 + Math.sin(t * 13.3) * 2;
-      flame.style.transform = `translateX(${sway * .3}px) skewX(${sway}deg) scale(${flameOn * (.95 + .05 * Math.sin(t * 11))}, ${h})`;
-      $('ltBlue').style.transform = `scale(${flameOn})`;
-      glowEl.style.opacity = flameOn * (.8 + .2 * Math.sin(t * 9));
+      const dt = Math.min(.05, (now - last) / 1000); last = now;
+      flameOn += (flameTarget - flameOn) * (1 - Math.exp(-dt * 7));
+      lean += (Math.max(-9, Math.min(9, -vx * .02)) - lean) * (1 - Math.exp(-dt * 6));   // flame trails behind motion
+      vx *= Math.exp(-dt * 6);
+      drawFlame(now / 1000);
+      $('ltGlow').style.opacity = flameOn * (.8 + .2 * Math.sin(now / 110));
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-  })();
+  }
+  let lastPlace = performance.now();
+  const place = (x, y) => {
+    const now = performance.now(), dt = Math.max(1, now - lastPlace) / 1000; lastPlace = now;
+    vx = (x - lx) / dt; lx = x; ly = y;
+    lighter.style.transform = `translate(${x}px, ${y}px)`; Burn.air(x, y);
+  };
 
   // burn a continuous line from the last flame point, whatever the frame rate
   let lastU = null, lastV = null;
@@ -301,50 +371,47 @@
     setScene('burn', 'Let it burn');
     lastU = null;
     const P = (u, v) => Burn.project(u, v);
-    flameTarget = 0; lighter.classList.remove('open');
-    const startX = 300, startY = 1000, rest = () => { const p = P(.5, 1); return { x: p.x + 40, y: p.y + 70 }; };
+    flameTarget = 0;
+    const startX = 300, startY = 1000, rest = () => { const p = P(.5, 1); return { x: p.x + 40, y: p.y + 60 }; };
     place(startX, startY); lighter.classList.add('on');
-    await tween(1300, t => { const r = rest(); place(lerp(startX, r.x, t), lerp(startY, r.y, t)); }, easeOut);
+    await tween(1000, t => { const r = rest(); place(lerp(startX, r.x, t), lerp(startY, r.y, t)); }, easeOut);
 
-    // flip the lid and strike
-    lighter.classList.add('open'); await sleep(280);
-    $('ltWheel').animate([{ transform: 'rotate(0)' }, { transform: 'rotate(-160deg)' }], { duration: 220, easing: 'ease-out' });
-    flameTarget = 1;
-    await sleep(800);
+    flameTarget = 1;              // strike
+    await sleep(600);
 
     // touch the bottom-left corner and hold it there until it catches
     const u0 = .18, u1 = .82, v = .975;
     let from = { x: lx, y: ly };
-    await tween(1000, t => { const p = P(u0, v); place(lerp(from.x, p.x, t), lerp(from.y, p.y, t)); }, easeInOut);
-    await tween(1300, t => { const p = P(u0, v); place(p.x + Math.sin(t * 20) * 1.5, p.y); burnTo(u0, v, 3 + t * 3); });
+    await tween(800, t => { const p = P(u0, v); place(lerp(from.x, p.x, t), lerp(from.y, p.y, t)); }, easeInOut);
+    await tween(900, t => { const p = P(u0, v); place(p.x + Math.sin(t * 20) * 1.5, p.y); burnTo(u0, v, 3 + t * 3); });
 
     // drag the flame along the bottom edge
-    await tween(2800, t => {
+    await tween(2000, t => {
       const u = lerp(u0, u1, t), vv = v - Math.sin(t * Math.PI) * .03, p = P(u, vv);
       place(p.x, p.y); burnTo(u, vv, 3.8);
     }, easeInOut);
-    await tween(700, () => { const p = P(u1, v); place(p.x, p.y); burnTo(u1, v, 4.5); });
+    await tween(500, () => { const p = P(u1, v); place(p.x, p.y); burnTo(u1, v, 4.5); });
 
-    // pull away, close the lid
+    // pull away and put it out
     from = { x: lx, y: ly };
-    await tween(500, t => place(from.x + t * 20, from.y + t * 40), easeOut);
-    flameTarget = 0; lighter.classList.remove('open');
-    await sleep(350);
+    await tween(400, t => place(from.x + t * 20, from.y + t * 40), easeOut);
+    flameTarget = 0;
+    await sleep(250);
     from = { x: lx, y: ly };
-    await tween(900, t => place(lerp(from.x, 330, t), lerp(from.y, 1020, t)), easeInOut);
+    await tween(700, t => place(lerp(from.x, 330, t), lerp(from.y, 1020, t)), easeInOut);
     lighter.classList.remove('on');
 
-    while (Burn.state !== 'end') await sleep(250);
+    while (Burn.state !== 'end') await sleep(200);
     $('outro').classList.add('on');
-    await sleep(3200);
+    await sleep(2600);
     $('outro').classList.remove('on');
-    await sleep(1600);
+    await sleep(1200);
   }
 
   (async () => {
     for (;;) {
       if (!START) await listen();
-      if (START !== 'burn') await toNote(); else { Burn.begin(); await sleep(2800); }
+      if (START !== 'burn') await toNote(); else { Burn.begin(); await sleep(2600); }
       START = null;
       await burnIt();
     }

@@ -4,7 +4,8 @@
 /* ---------- constants ---------- */
 const ASPECT = 0.72;              // paper width / height
 const GW = 150, GH = 208, N = GW * GH; // burn grid
-const BURN_T = 4.5;               // seconds from ignition to burn value 1
+const SPEED = +(document.querySelector('[data-burn]') || {dataset: {}}).dataset.speed || 1;   // data-speed="1.5" burns faster
+const BURN_T = 4.5 / SPEED;       // seconds from ignition to burn value 1
 const HOLE = 0.555;               // burn value at which paper is gone (matches shader)
 const FINALE_AT = 0.62;           // burnt fraction that triggers the finale
 const TW = 1100, TH = Math.round(TW / ASPECT); // paper texture size
@@ -347,7 +348,7 @@ function resetBurn() {
   for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
     const f = fbm(i / 15, j / 15, seed);
     const r = Math.min(1, Math.max(0, (f - .25) / .5));
-    res[j * GW + i] = .13 + .5 * r * r + hash2(i, j, seed + 3) * .08;   // organic, uneven spread
+    res[j * GW + i] = (.13 + .5 * r * r + hash2(i, j, seed + 3) * .08) / SPEED;   // organic, uneven spread
   }
 }
 
