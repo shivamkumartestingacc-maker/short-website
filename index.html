@@ -78,14 +78,13 @@ function fbm(x, y, s) { let v = 0, a = .5; for (let o = 0; o < 4; o++) { v += a 
 
 /* ---------- paper texture (2D canvas, generated once) ---------- */
 const PARAS = [
-  { indent: 0,  gap: 0, t: 'Applied to 40 roles this month. Heard back from three. Is it me or the market?' },
-  { indent: 40, gap: 1, t: "My portfolio is ~good~ great. Why do they all want 5 years of a tool that is 3 years old?" },
-  { indent: 0,  gap: 1, t: 'Ghosted after the final round. Took the case study home for a week.' },
-  { indent: 18, gap: 1, t: 'Am I still a product designer or just a Figma person now?' },
-  { indent: 0,  gap: 1, t: 'Friends got offers in weeks. I keep checking my timeline against theirs.' },
-  { indent: 60, gap: 0, t: 'What if the layoffs keep going and I was just too late?' },
-  { indent: 0,  gap: 1, t: 'I wish I could stop refreshing LinkedIn at 3 am.' },
-  { indent: 26, gap: 1, t: 'I am tired of pretending the portfolio is ~almost~ done.' },
+  { indent: 0,  gap: 0, t: 'Years of honing my taste, and now a prompt makes it in seconds.' },
+  { indent: 40, gap: 1, t: "Was my taste ever the skill, or just the hours spent on the tools?" },
+  { indent: 0,  gap: 1, t: 'AI makes the first draft, then a hundred more. Where do I fit in?' },
+  { indent: 18, gap: 1, t: 'I spent ~years~ hours learning to see what works. Now it looks like a shortcut.' },
+  { indent: 60, gap: 0, t: 'Layoffs everywhere. Every job wants the thing I just spent years on.' },
+  { indent: 0,  gap: 1, t: 'Maybe the craft was never the point. Maybe it was the feeling of making it.' },
+  { indent: 0,  gap: 1, t: 'What I still bring that a prompt cannot, I am not sure anymore.' },
 ];
 
 function paperOutline(ctx, rnd) {
