@@ -14,8 +14,8 @@
     --glow-2: #c2461c;    /* ember */
     --glow-3: #3b0f08;    /* deep warm before black */
     --orb-accent: #ff5a6e;/* second ribbon colour inside the orb */
-    --stage-1: #6b2412;   /* backdrop around the phone */
-    --stage-2: #0d0403;
+    --stage-1: #fafafb;   /* backdrop around the phone: white fading to grey */
+    --stage-2: #d3d7de;
     --ink: #fff6ee;       /* transcript + UI text */
   }
 
@@ -32,7 +32,7 @@
   /* phone shell: iPhone 15 Pro, 390 x 844 screen */
   .phone { position: relative; width: 414px; height: 868px; padding: 12px; box-sizing: border-box; flex: none;
     border-radius: 68px; background: #050505;
-    box-shadow: 0 0 0 1.5px #3a3f42, 0 0 0 3px #1a1c1d, 0 0 0 4px #5a6064, 0 50px 120px rgba(0,0,0,.65); }
+    box-shadow: 0 0 0 1.5px #3a3f42, 0 0 0 3px #1a1c1d, 0 0 0 4px #5a6064, 0 40px 90px rgba(28,36,52,.38), 0 12px 28px rgba(28,36,52,.2); }
   .key { position: absolute; width: 4px; border-radius: 2px; background: linear-gradient(90deg, #2a2d2f, #5a6064); }
   .key.l { left: -5px; } .key.r { right: -5px; }
   .screen { position: relative; width: 100%; height: 100%; border-radius: 56px; overflow: hidden; background: #000; isolation: isolate; }
@@ -201,7 +201,7 @@
 
   // fit the phone to the window
   const phone = $('phone');
-  const fit = () => { phone.style.scale = Math.min(CAP, (innerHeight - 40) / 868, (innerWidth - 24) / 414); };
+  const fit = () => { phone.style.scale = Math.min(CAP, (innerHeight - 40) / 868, (innerWidth - 24) / 414) * (VIDEO ? .9 : 1); };
   fit(); addEventListener('resize', fit);
 
   function setScene(name, title) {
@@ -395,54 +395,38 @@
     requestAnimationFrame(tick);
   }
   let lastPlace = performance.now();
-  const place = (x, y) => {
+  const place = (x, y, rot = 0) => {
     const now = performance.now(), dt = Math.max(1, now - lastPlace) / 1000; lastPlace = now;
     vx = (x - lx) / dt; lx = x; ly = y;
-    lighter.style.transform = `translate(${x}px, ${y}px)`; Burn.air(x, y);
+    lighter.style.transform = `translate(${x}px, ${y}px) rotate(${rot}deg)`; Burn.air(x, y);
   };
-
-  // burn a continuous line from the last flame point, whatever the frame rate
-  let lastU = null, lastV = null;
-  function burnTo(u, v, r) {
-    if (lastU === null) { lastU = u; lastV = v; }
-    const steps = Math.max(1, Math.ceil(Math.hypot((u - lastU) * 150, (v - lastV) * 208) / .7));
-    for (let i = 1; i <= steps; i++) Burn.igniteUV(lerp(lastU, u, i / steps), lerp(lastV, v, i / steps), r, .85);
-    lastU = u; lastV = v;
-  }
 
   const LV = VIDEO ? .72 : 1, twL = (ms, ...r) => tween(ms * LV, ...r), slL = ms => sleep(ms * LV);   // the lighter's moves, quicker in recordings
   async function burnIt() {
     setScene('burn', 'Let it burn');
-    lastU = null;
-    const P = (u, v) => Burn.project(u, v);
+    const P = (u, v) => Burn.project(u, v), U0 = .3, V0 = .965;   // the spot the flame touches: bottom edge, left of centre
     flameTarget = 0;
-    const startX = 300, startY = 1000, rest = () => { const p = P(.5, 1); return { x: p.x + 40, y: p.y + 60 }; };
-    place(startX, startY); lighter.classList.add('on');
-    await twL(1000, t => { const r = rest(); place(lerp(startX, r.x, t), lerp(startY, r.y, t)); }, easeOut);
+    const waitAt = () => { const p = P(U0, V0); return { x: p.x + 70, y: p.y + 150 }; };
+    place(360, 1010, 14); lighter.classList.add('on');
+    await twL(1000, t => { const w = waitAt(); place(lerp(360, w.x, t), lerp(1010, w.y, t), lerp(14, 6, t)); }, easeOut);
 
-    flameTarget = 1;              // strike
-    await slL(600);
+    flameTarget = 1;              // strike: the flame grows in place, before it goes anywhere
+    await slL(650);
 
-    // touch the bottom-left corner and hold it there until it catches
-    const u0 = .18, u1 = .82, v = .975;
-    let from = { x: lx, y: ly };
-    await twL(800, t => { const p = P(u0, v); place(lerp(from.x, p.x, t), lerp(from.y, p.y, t)); }, easeInOut);
-    await twL(900, t => { const p = P(u0, v); place(p.x + Math.sin(t * 20) * 1.5, p.y); burnTo(u0, v, 3 + t * 3); });
+    // glide to the spot along a gentle arc, leaning in
+    const w = waitAt(), c = P(U0, V0);
+    await twL(1000, t => { const e = easeInOut(t); place(lerp(w.x, c.x, e) + Math.sin(e * Math.PI) * 22, lerp(w.y, c.y, e), lerp(6, 0, e)); });
 
-    // drag the flame along the bottom edge
-    await twL(2000, t => {
-      const u = lerp(u0, u1, t), vv = v - Math.sin(t * Math.PI) * .03, p = P(u, vv);
-      place(p.x, p.y); burnTo(u, vv, 3.8);
-    }, easeInOut);
-    await twL(500, () => { const p = P(u1, v); place(p.x, p.y); burnTo(u1, v, 4.5); });
+    // hold the flame on the paper: one spot catches, grows, and the fire spreads on its own
+    await twL(1400, t => { place(c.x + Math.sin(t * 17) * .8, c.y, 0); Burn.igniteUV(U0, V0, 3 + t * 5, .9); });
 
-    // pull away and put it out
-    from = { x: lx, y: ly };
-    await twL(400, t => place(from.x + t * 20, from.y + t * 40), easeOut);
+    // lift away, flame trailing, then drop out of frame
+    const from = { x: lx, y: ly };
+    await twL(500, t => place(lerp(from.x, from.x + 46, easeOut(t)), lerp(from.y, from.y + 70, easeOut(t)), t * 12));
     flameTarget = 0;
-    await slL(250);
-    from = { x: lx, y: ly };
-    await twL(700, t => place(lerp(from.x, 330, t), lerp(from.y, 1020, t)), easeInOut);
+    await slL(200);
+    const f2 = { x: lx, y: ly };
+    await twL(700, t => place(lerp(f2.x, f2.x + 40, t), lerp(f2.y, 1040, easeInOut(t)), 12));
     lighter.classList.remove('on');
 
     if (VIDEO) { while (Burn.state !== 'gone' && Burn.state !== 'end') await sleep(100); await sleep(250); }   // recordings cut to the closing line once the paper is gone
