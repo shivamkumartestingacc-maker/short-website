@@ -167,6 +167,7 @@
   </div>
 </div>
 
+<script>{ const b = new URLSearchParams(location.search).get('burn'); if (b) document.getElementById('burnHost').dataset.speed = b; }   // ?burn=4.5 burns faster</script>
 <script src="burn.js"></script>
 <script src="nav.js"></script>
 <script>
@@ -175,6 +176,8 @@
   const Q = new URLSearchParams(location.search);
   const SPEED = +Q.get('speed') || 1;    // ?speed=1.5 plays faster
   let START = Q.get('scene');            // ?scene=note or ?scene=burn starts there (first loop only)
+  const VIDEO = Q.has('video'), V = VIDEO ? .55 : 1;   // ?video: quicker voice and pauses, plays once, for recordings
+  const CAP = +Q.get('cap') || 1;        // ?cap=1.2 lets the phone grow past 100% on big screens
   const $ = id => document.getElementById(id);
   const screen = $('screen'), lines = $('lines'), lighter = $('lighter');
   const sleep = ms => new Promise(r => setTimeout(r, ms / SPEED));
@@ -198,7 +201,7 @@
 
   // fit the phone to the window
   const phone = $('phone');
-  const fit = () => { phone.style.scale = Math.min(1, (innerHeight - 40) / 868, (innerWidth - 24) / 414); };
+  const fit = () => { phone.style.scale = Math.min(CAP, (innerHeight - 40) / 868, (innerWidth - 24) / 414); };
   fit(); addEventListener('resize', fit);
 
   function setScene(name, title) {
@@ -317,18 +320,19 @@
       return s;
     });
     setScene('listen', 'Voice chat');
-    await sleep(900);
+    await sleep(900 * V);
+    window.__speakAt = performance.now();
     speaking = true;
     for (const s of words) {
       current = s; s.classList.add('on'); burst = 1;
       if (kick < .35) kick = 1;   // a ring per word, without stacking on fast words
       const w = s.textContent;
-      let gap = 105 + w.length * 20;
-      if (/[.?!]$/.test(w)) gap += 340; else if (/[,…]$/.test(w)) gap += 190;
+      let gap = (105 + w.length * 20) * V;
+      if (/[.?!]$/.test(w)) gap += 340 * V; else if (/[,…]$/.test(w)) gap += 190 * V;
       await sleep(gap);
     }
     speaking = false;
-    await sleep(700);
+    await sleep(700 * V);
   }
 
   async function toNote() {
@@ -340,7 +344,7 @@
     setScene('note', 'Your note');
     await sleep(250);
     Burn.begin();                 // paper sharpens out of a large blur under the wash
-    await sleep(2800);
+    await sleep(VIDEO ? 2100 : 2800);
   }
 
   /* ---------- lighter flame: a live canvas flame that licks upward ---------- */
@@ -406,6 +410,7 @@
     lastU = u; lastV = v;
   }
 
+  const LV = VIDEO ? .72 : 1, twL = (ms, ...r) => tween(ms * LV, ...r), slL = ms => sleep(ms * LV);   // the lighter's moves, quicker in recordings
   async function burnIt() {
     setScene('burn', 'Let it burn');
     lastU = null;
@@ -413,47 +418,49 @@
     flameTarget = 0;
     const startX = 300, startY = 1000, rest = () => { const p = P(.5, 1); return { x: p.x + 40, y: p.y + 60 }; };
     place(startX, startY); lighter.classList.add('on');
-    await tween(1000, t => { const r = rest(); place(lerp(startX, r.x, t), lerp(startY, r.y, t)); }, easeOut);
+    await twL(1000, t => { const r = rest(); place(lerp(startX, r.x, t), lerp(startY, r.y, t)); }, easeOut);
 
     flameTarget = 1;              // strike
-    await sleep(600);
+    await slL(600);
 
     // touch the bottom-left corner and hold it there until it catches
     const u0 = .18, u1 = .82, v = .975;
     let from = { x: lx, y: ly };
-    await tween(800, t => { const p = P(u0, v); place(lerp(from.x, p.x, t), lerp(from.y, p.y, t)); }, easeInOut);
-    await tween(900, t => { const p = P(u0, v); place(p.x + Math.sin(t * 20) * 1.5, p.y); burnTo(u0, v, 3 + t * 3); });
+    await twL(800, t => { const p = P(u0, v); place(lerp(from.x, p.x, t), lerp(from.y, p.y, t)); }, easeInOut);
+    await twL(900, t => { const p = P(u0, v); place(p.x + Math.sin(t * 20) * 1.5, p.y); burnTo(u0, v, 3 + t * 3); });
 
     // drag the flame along the bottom edge
-    await tween(2000, t => {
+    await twL(2000, t => {
       const u = lerp(u0, u1, t), vv = v - Math.sin(t * Math.PI) * .03, p = P(u, vv);
       place(p.x, p.y); burnTo(u, vv, 3.8);
     }, easeInOut);
-    await tween(500, () => { const p = P(u1, v); place(p.x, p.y); burnTo(u1, v, 4.5); });
+    await twL(500, () => { const p = P(u1, v); place(p.x, p.y); burnTo(u1, v, 4.5); });
 
     // pull away and put it out
     from = { x: lx, y: ly };
-    await tween(400, t => place(from.x + t * 20, from.y + t * 40), easeOut);
+    await twL(400, t => place(from.x + t * 20, from.y + t * 40), easeOut);
     flameTarget = 0;
-    await sleep(250);
+    await slL(250);
     from = { x: lx, y: ly };
-    await tween(700, t => place(lerp(from.x, 330, t), lerp(from.y, 1020, t)), easeInOut);
+    await twL(700, t => place(lerp(from.x, 330, t), lerp(from.y, 1020, t)), easeInOut);
     lighter.classList.remove('on');
 
-    while (Burn.state !== 'end') await sleep(200);
+    if (VIDEO) { while (Burn.state !== 'gone' && Burn.state !== 'end') await sleep(100); await sleep(250); }   // recordings cut to the closing line once the paper is gone
+    else while (Burn.state !== 'end') await sleep(200);
     $('outro').classList.add('on');
-    await sleep(2600);
+    await slL(2600);
     $('outro').classList.remove('on');
-    await sleep(1200);
+    await slL(1200);
   }
 
   (async () => {
-    for (;;) {
+    do {
       if (!START) await listen();
       if (START !== 'burn') await toNote(); else { Burn.begin(); await sleep(2600); }
       START = null;
       await burnIt();
-    }
+    } while (!VIDEO);
+    window.__done = true;
   })();
 }
 </script>

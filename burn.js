@@ -37,7 +37,12 @@ function vnoise(x, y, s) {
 function fbm(x, y, s) { let v = 0, a = .5; for (let o = 0; o < 4; o++) { v += a * vnoise(x, y, s + o * 13); x *= 2.03; y *= 2.03; a *= .5; } return v / .9375; }
 
 /* ---------- paper texture (2D canvas, generated once) ---------- */
-const PARAS = [
+const SHORT = new URLSearchParams(location.search).has('short');   // ?short: a three-line note for quick demos
+const PARAS = SHORT ? [
+  { indent: 0,  gap: 0, t: 'Years of honing my taste, and now a prompt makes it in seconds.' },
+  { indent: 40, gap: 1, t: 'Was my taste ever the skill, or just the hours spent on the tools?' },
+  { indent: 0,  gap: 1, t: 'What I still bring that a prompt cannot, I am not sure anymore.' },
+] : [
   { indent: 0,  gap: 0, t: 'Years of honing my taste, and now a prompt makes it in seconds.' },
   { indent: 40, gap: 1, t: "Was my taste ever the skill, or just the hours spent on the tools?" },
   { indent: 0,  gap: 1, t: 'AI makes the first draft, then a hundred more. Where do I fit in?' },

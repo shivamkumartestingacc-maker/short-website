@@ -1,6 +1,7 @@
 // Page numbers for the prototypes. Add a file here to add a page.
 // Kept almost invisible so they stay out of screen recordings until hovered.
 (() => {
+  if (new URLSearchParams(location.search).has('rec')) return;   // ?rec hides the page numbers for recordings
   const PAGES = ['index.html', '2.html', '3.html', '4.html'];
   const file = location.pathname.split('/').pop();
   const here = Math.max(0, PAGES.indexOf(file));
